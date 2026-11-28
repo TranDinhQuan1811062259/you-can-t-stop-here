@@ -690,3 +690,63 @@ body.theme-light .admin-modal-overlay,
     flex-wrap: wrap;
   }
 }
+
+.admin-recovery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-recovery-card {
+  background: var(--ac-surface);
+  border: 1px solid var(--ac-border);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: var(--ac-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-recovery-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-recovery-id {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--ac-text);
+  font-size: 0.92rem;
+}
+
+.admin-recovery-note,
+.admin-recovery-qa-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ac-surface-alt);
+  border: 1px solid var(--ac-border);
+  font-size: 0.83rem;
+  color: var(--ac-text-soft);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.admin-recovery-qa-item + .admin-recovery-qa-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ac-border);
+}
+
+.admin-recovery-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}

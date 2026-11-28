@@ -359,6 +359,143 @@ export const sendOtpEmail = async (toEmail, otpCode, purpose = 'register') => {
   }
 };
 
+/**
+ * Gửi email transacional tổng quát: ưu tiên Brevo HTTP API, fallback Gmail SMTP.
+ */
+const dispatchEmailWithFallback = async ({ toEmail, subject, htmlContent, textContent }) => {
+  if (process.env.BREVO_API_KEY) {
+    const brevoRes = await sendEmailViaBrevo({
+      toEmail,
+      subject,
+      htmlContent,
+      textContent,
+    });
+    if (brevoRes.success) {
+      return brevoRes;
+    }
+    console.warn(`[MAILER] ⚠️ Gửi qua Brevo API không thành công: ${brevoRes.error}. Thử Gmail SMTP...`);
+  }
+
+  const { user: senderEmail, pass: senderPass } = getGmailCredentials();
+  const senderName = "You Can't Stop Here";
+
+  if (!senderEmail || !senderPass || senderPass.includes('xxxx')) {
+    throw new Error('Dịch vụ gửi email chưa được cấu hình BREVO_API_KEY hoặc EMAIL_USER / EMAIL_PASS.');
+  }
+
+  const mailOptions = {
+    from: `"${senderName}" <${senderEmail}>`,
+    to: toEmail,
+    subject,
+    text: textContent,
+    html: htmlContent,
+  };
+
+  try {
+    const transporter465 = getMailerTransporter(465);
+    const info = await transporter465.sendMail(mailOptions);
+    return { success: true, messageId: info.messageId, to: toEmail, provider: 'gmail_smtp' };
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT' || error.message.includes('timeout')) {
+      try {
+        const transporter587 = getMailerTransporter(587);
+        const info587 = await transporter587.sendMail(mailOptions);
+        return { success: true, messageId: info587.messageId, to: toEmail, provider: 'gmail_smtp_587' };
+      } catch (err587) {
+        console.error('[MAILER] Thử cổng 587 cũng thất bại:', err587.message);
+      }
+    }
+    throw new Error(error.message || 'Không thể gửi email xác thực lúc này.');
+  }
+};
+
+export const sendTemporaryPasswordEmail = async ({ toEmail, userName = 'bạn', tempPassword, isAutoApproved = false }) => {
+  const safeName = String(userName || 'bạn').replace(/[<>]/g, '');
+  const safePass = String(tempPassword || '').replace(/[<>]/g, '');
+  const modeLabel = isAutoApproved
+    ? 'Hệ thống đã tự động xác minh câu hỏi bảo mật thành công'
+    : 'Quản trị viên đã phê duyệt yêu cầu khôi phục mật khẩu của bạn';
+
+  const subject = `Mật khẩu tạm thời khôi phục tài khoản - You Can't Stop Here`;
+  const textContent = `${modeLabel}. Mật khẩu tạm thời của bạn là: ${tempPassword}. Vui lòng đăng nhập và đổi mật khẩu mới ngay lập tức.`;
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head><meta charset="utf-8"></head>
+    <body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+      <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
+        <tr>
+          <td style="padding:24px 28px;background:#0f172a;color:#ffffff;">
+            <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#5eead4;font-weight:700;">KHÔI PHỤC TÀI KHOẢN BẢO MẬT</div>
+            <h2 style="margin:8px 0 0;font-size:20px;color:#ffffff;">Mật khẩu tạm thời của bạn</h2>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:26px 28px;font-size:15px;line-height:1.6;color:#334155;">
+            <p style="margin-top:0;">Xin chào <strong>${safeName}</strong>,</p>
+            <p>${modeLabel}. Dưới đây là mật khẩu tạm thời dùng để đăng nhập vào tài khoản:</p>
+            <div style="margin:20px 0;padding:16px;background:#f0fdfa;border:1.5px dashed #0d9488;border-radius:12px;text-align:center;">
+              <div style="font-size:12px;color:#0f766e;font-weight:700;margin-bottom:6px;">MẬT KHẨU TẠM THỜI</div>
+              <div style="font-family:monospace;font-size:24px;font-weight:800;letter-spacing:3px;color:#0f172a;">${safePass}</div>
+            </div>
+            <p style="margin-bottom:0;font-size:13.5px;color:#b91c1c;font-weight:600;">
+              ⚠️ Lưu ý bảo mật: Toàn bộ phiên đăng nhập cũ đã bị thu hồi. Ngay sau khi đăng nhập bằng mật khẩu tạm này, bạn sẽ được yêu cầu đổi sang mật khẩu mới.
+            </p>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+  return dispatchEmailWithFallback({ toEmail, subject, htmlContent, textContent });
+};
+
+export const sendRecoveryQuestionsEmail = async ({ toEmail, userName = 'bạn', questions = [], verifyUrl }) => {
+  const safeName = String(userName || 'bạn').replace(/[<>]/g, '');
+  const listHtml = questions
+    .map(
+      (q, idx) =>
+        `<li style="margin-bottom:8px;color:#0f172a;"><strong>Câu ${idx + 1}:</strong> ${String(q).replace(/[<>]/g, '')}</li>`
+    )
+    .join('');
+
+  const subject = `Xác minh bổ sung để khôi phục tài khoản - You Can't Stop Here`;
+  const textContent = `Quản trị viên đã gửi ${questions.length} câu hỏi xác minh cho yêu cầu khôi phục mật khẩu của bạn. Truy cập liên kết sau (hiệu lực 24 giờ, dùng 1 lần) để trả lời: ${verifyUrl}`;
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head><meta charset="utf-8"></head>
+    <body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+      <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
+        <tr>
+          <td style="padding:24px 28px;background:#0f172a;color:#ffffff;">
+            <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#38bdf8;font-weight:700;">XÁC MINH CHỦ TÀI KHOẢN</div>
+            <h2 style="margin:8px 0 0;font-size:20px;color:#ffffff;">Quản trị viên cần bạn trả lời thêm câu hỏi</h2>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:26px 28px;font-size:15px;line-height:1.6;color:#334155;">
+            <p style="margin-top:0;">Xin chào <strong>${safeName}</strong>,</p>
+            <p>Để bảo vệ an toàn tài khoản trước khi cấp lại mật khẩu, Quản trị viên đã gửi các câu hỏi xác minh sau:</p>
+            <ul style="padding-left:20px;margin:14px 0;">${listHtml}</ul>
+            <div style="margin:24px 0;text-align:center;">
+              <a href="${verifyUrl}" style="display:inline-block;padding:12px 24px;background:#0d9488;color:#ffffff;font-weight:700;border-radius:10px;text-decoration:none;">
+                Trả lời câu hỏi xác minh ngay
+              </a>
+            </div>
+            <p style="font-size:12.5px;color:#64748b;margin-bottom:0;">
+              Liên kết có hiệu lực trong 24 giờ và chỉ sử dụng được 1 lần. Nếu nút không hoạt động, hãy mở: <br/>
+              <span style="word-break:break-all;color:#0284c7;">${verifyUrl}</span>
+            </p>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+  return dispatchEmailWithFallback({ toEmail, subject, htmlContent, textContent });
+};
+
 export default {
   generateOtp,
   sendEmailViaBrevo,
@@ -366,4 +503,6 @@ export default {
   verifyMailerConnection,
   sendRegistrationOtp,
   sendOtpEmail,
+  sendTemporaryPasswordEmail,
+  sendRecoveryQuestionsEmail,
 };

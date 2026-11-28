@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 
 export const USER_SAFE_PROJECTION =
-  '-password -rawPassword -otp -otpCode -otpHash -otpExpires -otpAttempts -otpLastSentAt -otpPurpose -otpTargetEmail -resetPasswordToken';
+  '-password -rawPassword -otp -otpCode -otpHash -otpExpires -otpAttempts -otpLastSentAt -otpPurpose -otpTargetEmail -resetPasswordToken -securityQuestions.answerHash';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VN_PHONE_REGEX = /^0[1-9]\d{8}$/;
@@ -125,6 +125,12 @@ export const sanitizeUserForResponse = (userDoc) => {
       ? u.avatar
       : '';
 
+  const safeSecurityQuestions = Array.isArray(u.securityQuestions)
+    ? u.securityQuestions
+        .filter((sq) => sq && sq.question)
+        .map((sq) => ({ question: String(sq.question).trim() }))
+    : [];
+
   return {
     _id: u._id,
     name: u.name || 'Thành viên cộng đồng',
@@ -133,6 +139,9 @@ export const sanitizeUserForResponse = (userDoc) => {
     role: ['user', 'moderator', 'admin'].includes(u.role) ? u.role : 'user',
     status: u.status === 'banned' ? 'banned' : 'active',
     isVerified: Boolean(u.isVerified),
+    mustChangePassword: Boolean(u.mustChangePassword),
+    securityQuestions: safeSecurityQuestions,
+    hasSecurityQuestions: safeSecurityQuestions.length > 0,
     jobTitle: u.jobTitle || 'Thành viên cộng đồng',
     avatar: safeAvatar,
     coverImage:
@@ -155,4 +164,35 @@ export const sanitizeUserForResponse = (userDoc) => {
     lastCheckInDate: u.lastCheckInDate || null,
     createdAt: u.createdAt,
   };
+};
+
+/**
+ * Generates an 8-character cryptographically secure temporary password
+ * containing uppercase, lowercase, and numeric characters cleanly.
+ */
+export const generateTemporaryPassword = (length = 8) => {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const all = upper + lower + digits;
+  const chars = [
+    upper[crypto.randomInt(0, upper.length)],
+    lower[crypto.randomInt(0, lower.length)],
+    digits[crypto.randomInt(0, digits.length)],
+  ];
+  while (chars.length < length) {
+    chars.push(all[crypto.randomInt(0, all.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+};
+
+/**
+ * Computes a SHA-256 hash of a one-time recovery verification token.
+ */
+export const hashVerifyToken = (rawToken) => {
+  return crypto.createHash('sha256').update(String(rawToken || '').trim()).digest('hex');
 };

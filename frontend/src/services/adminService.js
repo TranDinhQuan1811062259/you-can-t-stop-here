@@ -28,8 +28,42 @@ export const updateAdminUserStatus = async (userId, status) => {
   return apiClient.patch(`/admin/users/${encodeURIComponent(userId)}/status`, { status });
 };
 
+/**
+ * Fetches password recovery requests queue from MongoDB.
+ */
+export const getRecoveryRequests = async (status = 'all') => {
+  const params = {};
+  if (status && status !== 'all') params.status = status;
+  return apiClient.get('/admin/recovery-requests', { params });
+};
+
+/**
+ * Admin sends 1-3 open verification questions with a 24h one-time link to the user's email.
+ */
+export const sendRecoveryQuestions = async (requestId, payload) => {
+  return apiClient.post(`/admin/recovery-requests/${encodeURIComponent(requestId)}/questions`, payload);
+};
+
+/**
+ * Admin approves and dispatches temporary password to user's email via Brevo.
+ */
+export const resetRecoveryPassword = async (requestId, payload = {}) => {
+  return apiClient.post(`/admin/recovery-requests/${encodeURIComponent(requestId)}/reset`, payload);
+};
+
+/**
+ * Admin rejects a password recovery request.
+ */
+export const rejectRecoveryRequest = async (requestId, reason = '') => {
+  return apiClient.post(`/admin/recovery-requests/${encodeURIComponent(requestId)}/reject`, { reason });
+};
+
 export default {
   getAdminUsers,
   updateAdminUserRole,
   updateAdminUserStatus,
+  getRecoveryRequests,
+  sendRecoveryQuestions,
+  resetRecoveryPassword,
+  rejectRecoveryRequest,
 };

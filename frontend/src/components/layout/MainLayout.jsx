@@ -11,6 +11,7 @@ import { initGlobalSoundEffects, isSoundEnabled, toggleSound, playClickSound } f
 import { getActiveTheme, toggleTheme, applyTheme, getThemeSchedule, initThemeWatcher } from '../../utils/themeUtils';
 import { getActiveSeason } from '../../utils/seasonUtils';
 import { GoogleOneTapPrompt } from '../auth/GoogleOneTapPrompt';
+import { ForcePasswordChangeModal } from '../auth/ForcePasswordChangeModal';
 import { FloatingSmsAlert } from '../common/FloatingSmsAlert';
 import { SecurityBellNotification } from '../common/SecurityBellNotification';
 import { FloatingAiAudioPlayer } from '../blog/FloatingAiAudioPlayer';
@@ -620,6 +621,9 @@ export const MainLayout = () => {
           />
         </Suspense>
       )}
+
+      {/* Nhắc đổi mật khẩu mới ngay khi đăng nhập bằng mật khẩu tạm */}
+      {isAuthenticated && user?.mustChangePassword && <ForcePasswordChangeModal />}
 
       {/* Google One Tap Sign-In Prompt (Gợi ý đăng nhập 1 chạm khi người dùng truy cập trang) */}
       {!isAuthenticated && <GoogleOneTapPrompt />}

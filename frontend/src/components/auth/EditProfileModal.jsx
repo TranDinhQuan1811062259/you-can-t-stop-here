@@ -81,7 +81,15 @@ const AUDIO_PROFILE_OPTIONS = [
 ];
 
 export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
-  const { user, updateUserProfile, profileModalTab, logout, logoutAll } = useAuth();
+  const {
+    user,
+    updateUserProfile,
+    updateSecurityQuestions,
+    applyAuthenticatedSession,
+    profileModalTab,
+    logout,
+    logoutAll,
+  } = useAuth();
   const [activeTab, setActiveTab] = useState('info'); // 'info' | 'layout' | 'music'
   const [previewPlayingId, setPreviewPlayingId] = useState(null);
   const previewAudioRef = useRef(null);
@@ -148,6 +156,15 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
   });
 
   const [showPasswordChange, setShowPasswordChange] = useState(false);
+  const [showSecurityQuestionsBox, setShowSecurityQuestionsBox] = useState(false);
+  const [secQuestions, setSecQuestions] = useState([
+    { question: 'Tên thú cưng đầu tiên của bạn là gì?', answer: '' },
+    { question: 'Ngôi trường tiểu học bạn từng theo học là gì?', answer: '' },
+  ]);
+  const [secUseSecondQuestion, setSecUseSecondQuestion] = useState(false);
+  const [savingSecurityQuestions, setSavingSecurityQuestions] = useState(false);
+  const [secQError, setSecQError] = useState('');
+  const [secQSuccess, setSecQSuccess] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
   const [detectingMusic, setDetectingMusic] = useState(false);
@@ -219,7 +236,22 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
         newPassword: '',
         confirmPassword: '',
       });
-      setShowPasswordChange(false);
+      setShowPasswordChange(Boolean(user.mustChangePassword));
+      setShowSecurityQuestionsBox(false);
+      const existingSec = Array.isArray(user.securityQuestions) ? user.securityQuestions : [];
+      setSecQuestions([
+        {
+          question: existingSec[0]?.question || 'Tên thú cưng đầu tiên của bạn là gì?',
+          answer: '',
+        },
+        {
+          question: existingSec[1]?.question || 'Ngôi trường tiểu học bạn từng theo học là gì?',
+          answer: '',
+        },
+      ]);
+      setSecUseSecondQuestion(existingSec.length >= 2);
+      setSecQError('');
+      setSecQSuccess('');
       setErrorMsg('');
       setSuccessMsg('');
       setPreviewPlayingId(null);
@@ -490,28 +522,61 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
     try {
       const res = await authService.updateProfile(payload);
-      if (res.data) {
+      if (res?.data?.token) {
+        applyAuthenticatedSession(res.data);
+      } else if (res?.data) {
         updateUserProfile(res.data);
-      } else {
-        updateUserProfile(payload);
       }
       window.dispatchEvent(new Event('profile_updated'));
       window.dispatchEvent(new Event('post_updated'));
-      setSuccessMsg('✓ Đã cập nhật thông tin, giao diện & nhạc nền thành công!');
+      setSuccessMsg('✓ Đã cập nhật thông tin, giao diện & nhạc nền lên MongoDB thành công!');
       setTimeout(() => {
         onClose();
       }, 1000);
     } catch (err) {
-      // Dự phòng an toàn: luôn lưu trực tiếp vào máy người dùng để không bao giờ bị mất dữ liệu
-      updateUserProfile(payload);
-      window.dispatchEvent(new Event('profile_updated'));
-      window.dispatchEvent(new Event('post_updated'));
-      setSuccessMsg('✓ Đã lưu trữ và cập nhật thông tin thành công!');
-      setTimeout(() => {
-        onClose();
-      }, 1000);
+      setErrorMsg(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Không thể lưu cập nhật lên máy chủ. Vui lòng kiểm tra lại và thử lại.'
+      );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveSecurityQuestions = async () => {
+    if (savingSecurityQuestions) return;
+    setSecQError('');
+    setSecQSuccess('');
+
+    const items = secUseSecondQuestion ? secQuestions : [secQuestions[0]];
+    const cleaned = [];
+    for (let i = 0; i < items.length; i += 1) {
+      const q = String(items[i]?.question || '').trim();
+      const a = String(items[i]?.answer || '').trim();
+      if (q.length < 5) {
+        setSecQError(`Câu hỏi bảo mật #${i + 1} phải dài tối thiểu 5 ký tự.`);
+        return;
+      }
+      if (!a) {
+        setSecQError(`Vui lòng nhập đáp án cho câu hỏi #${i + 1}.`);
+        return;
+      }
+      cleaned.push({ question: q, answer: a });
+    }
+
+    if (playClickSound) playClickSound();
+    setSavingSecurityQuestions(true);
+    try {
+      const res = await updateSecurityQuestions(cleaned);
+      setSecQSuccess(res?.message || 'Đã lưu câu hỏi bảo mật thành công!');
+      setSecQuestions((prev) => prev.map((it) => ({ ...it, answer: '' })));
+    } catch (err) {
+      setSecQError(
+        err?.response?.data?.message || err?.message || 'Không thể lưu câu hỏi bảo mật lúc này.'
+      );
+    } finally {
+      setSavingSecurityQuestions(false);
     }
   };
 
@@ -932,12 +997,28 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
               {showPasswordChange && (
                 <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '16px' }}>
+                  {user?.mustChangePassword && (
+                    <div
+                      style={{
+                        background: '#fef3c7',
+                        border: '1px solid #f59e0b',
+                        color: '#92400e',
+                        padding: '8px 12px',
+                        borderRadius: '6px',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        marginBottom: '10px',
+                      }}
+                    >
+                      ⚠️ Tài khoản đang sử dụng mật khẩu tạm thời. Vui lòng cập nhật mật khẩu mới bên dưới!
+                    </div>
+                  )}
                   <div className="form-group">
                     <label>Mật khẩu hiện tại</label>
                     <input
                       type="password"
                       name="currentPassword"
-                      placeholder="Nhập mật khẩu hiện tại (mặc định 123456)"
+                      placeholder="Nhập mật khẩu hiện tại"
                       value={formData.currentPassword}
                       onChange={handleChange}
                     />
@@ -964,6 +1045,164 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   </div>
                 </div>
               )}
+
+              {/* ========================================================
+                  THIẾT LẬP CÂU HỎI BẢO MẬT (KHÔI PHỤC TÀI KHOẢN TỰ ĐỘNG)
+                 ======================================================== */}
+              <div style={{ marginTop: '14px', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowSecurityQuestionsBox((prev) => !prev)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      border: showSecurityQuestionsBox ? '1.5px solid #0d9488' : '1px solid #cbd5e1',
+                      background: showSecurityQuestionsBox ? '#f0fdfa' : '#f8fafc',
+                      color: showSecurityQuestionsBox ? '#0f766e' : '#1e293b',
+                      fontSize: '0.88rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>{showSecurityQuestionsBox ? '✕ Đóng câu hỏi bảo mật' : '🛡️ Thiết lập Câu hỏi bảo mật'}</span>
+                  </button>
+
+                  <span
+                    style={{
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      background: user?.hasSecurityQuestions ? '#ecfdf5' : '#f1f5f9',
+                      color: user?.hasSecurityQuestions ? '#047857' : '#475569',
+                      border: user?.hasSecurityQuestions ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                    }}
+                  >
+                    {user?.hasSecurityQuestions
+                      ? `✓ Đã cài ${user?.securityQuestions?.length || 1} câu hỏi`
+                      : 'Chưa thiết lập (tùy chọn)'}
+                  </span>
+                </div>
+
+                {showSecurityQuestionsBox && (
+                  <div
+                    style={{
+                      marginTop: '10px',
+                      background: '#f8fafc',
+                      padding: '14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                    }}
+                  >
+                    <p style={{ fontSize: '0.82rem', color: '#475569', marginTop: 0, marginBottom: '10px', lineHeight: 1.45 }}>
+                      Câu trả lời được mã hóa an toàn bằng bcryptjs trên máy chủ (không hiển thị lại). Dùng để tự động duyệt cấp mật khẩu mới nếu bạn quên mật khẩu hoặc mất Email.
+                    </p>
+
+                    {secQError && (
+                      <div className="alert-message error" role="alert" style={{ marginBottom: '10px' }}>
+                        <span>⚠️ {secQError}</span>
+                      </div>
+                    )}
+                    {secQSuccess && (
+                      <div className="alert-message success" role="status" style={{ marginBottom: '10px' }}>
+                        <span>✓ {secQSuccess}</span>
+                      </div>
+                    )}
+
+                    <div className="form-group">
+                      <label>Câu hỏi bảo mật 1</label>
+                      <input
+                        type="text"
+                        placeholder="Ví dụ: Tên thú cưng đầu tiên của bạn là gì?"
+                        value={secQuestions[0]?.question || ''}
+                        onChange={(e) =>
+                          setSecQuestions((prev) => [
+                            { ...prev[0], question: e.target.value },
+                            prev[1],
+                          ])
+                        }
+                        disabled={savingSecurityQuestions}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Câu trả lời 1</label>
+                      <input
+                        type="text"
+                        placeholder="Nhập đáp án mới (không phân biệt hoa/thường)"
+                        value={secQuestions[0]?.answer || ''}
+                        onChange={(e) =>
+                          setSecQuestions((prev) => [
+                            { ...prev[0], answer: e.target.value },
+                            prev[1],
+                          ])
+                        }
+                        disabled={savingSecurityQuestions}
+                      />
+                    </div>
+
+                    <div style={{ margin: '10px 0' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600 }}>
+                        <input
+                          type="checkbox"
+                          checked={secUseSecondQuestion}
+                          onChange={(e) => setSecUseSecondQuestion(e.target.checked)}
+                          disabled={savingSecurityQuestions}
+                        />
+                        <span>Thêm câu hỏi bảo mật thứ 2 (tăng độ an toàn)</span>
+                      </label>
+                    </div>
+
+                    {secUseSecondQuestion && (
+                      <>
+                        <div className="form-group">
+                          <label>Câu hỏi bảo mật 2</label>
+                          <input
+                            type="text"
+                            placeholder="Ví dụ: Món ăn yêu thích nhất của bạn là gì?"
+                            value={secQuestions[1]?.question || ''}
+                            onChange={(e) =>
+                              setSecQuestions((prev) => [
+                                prev[0],
+                                { ...prev[1], question: e.target.value },
+                              ])
+                            }
+                            disabled={savingSecurityQuestions}
+                          />
+                        </div>
+                        <div className="form-group">
+                          <label>Câu trả lời 2</label>
+                          <input
+                            type="text"
+                            placeholder="Nhập đáp án câu 2 (không phân biệt hoa/thường)"
+                            value={secQuestions[1]?.answer || ''}
+                            onChange={(e) =>
+                              setSecQuestions((prev) => [
+                                prev[0],
+                                { ...prev[1], answer: e.target.value },
+                              ])
+                            }
+                            disabled={savingSecurityQuestions}
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      className="auth-submit-btn"
+                      onClick={handleSaveSecurityQuestions}
+                      disabled={savingSecurityQuestions}
+                      style={{ marginTop: '8px' }}
+                    >
+                      {savingSecurityQuestions ? 'Đang mã hóa & lưu...' : 'Lưu câu hỏi bảo mật'}
+                    </button>
+                  </div>
+                )}
+              </div>
 
               {/* ========================================================
                   MỤC PHIÊN ĐĂNG NHẬP & BẢO MẬT (ĐĂNG XUẤT TÀI KHOẢN)

@@ -23,6 +23,12 @@ import {
   refreshToken,
   logout,
   logoutAll,
+  updateSecurityQuestions,
+  changePassword,
+  recoveryLookup,
+  submitRecoveryRequest,
+  getRecoveryVerifyDetails,
+  submitRecoveryVerifyAnswers,
 } from '../controllers/authController.js';
 import { protect, optionalProtect } from '../middlewares/authMiddleware.js';
 import {
@@ -30,6 +36,7 @@ import {
   otpSendLimiter,
   otpTargetCooldownLimiter,
   socialOtpSendLimiter,
+  recoveryRequestLimiter,
 } from '../middlewares/rateLimiter.js';
 
 const router = express.Router();
@@ -63,6 +70,10 @@ router.post('/send-login-otp', otpTargetCooldownLimiter, otpSendLimiter, sendLog
 router.post('/verify-login-otp', authLimiter, verifyLoginOtp);
 router.post('/forgot-password', otpTargetCooldownLimiter, otpSendLimiter, forgotPassword);
 router.post('/reset-password', authLimiter, resetPassword);
+router.post('/recovery-lookup', recoveryRequestLimiter, recoveryLookup);
+router.post('/recovery-request', recoveryRequestLimiter, submitRecoveryRequest);
+router.get('/recovery-verify/:token', authLimiter, getRecoveryVerifyDetails);
+router.post('/recovery-verify/:token', recoveryRequestLimiter, submitRecoveryVerifyAnswers);
 router.post('/google', authLimiter, googleLogin);
 router.post('/refresh-token', authLimiter, refreshToken);
 router.post('/logout', authLimiter, optionalProtect, logout);
@@ -72,6 +83,8 @@ router.post('/verify-otp', authLimiter, verifyOtpAndLogin);
 router.post('/social-login', authLimiter, socialOtpSendLimiter, otpTargetCooldownLimiter, socialLogin);
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
+router.put('/security-questions', protect, updateSecurityQuestions);
+router.post('/change-password', protect, changePassword);
 router.get('/user/:id', optionalProtect, getUserProfile);
 
 export default router;

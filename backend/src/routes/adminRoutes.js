@@ -1,7 +1,15 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { adminLogin, adminTelemetry, getSecurityLogs, verifyAdminPin, verifyAdminOtp } from '../controllers/adminAuthController.js';
-import { getUsers, updateUserRole, updateUserStatus } from '../controllers/adminController.js';
+import {
+  getUsers,
+  updateUserRole,
+  updateUserStatus,
+  getRecoveryRequests,
+  sendRecoveryQuestions,
+  approveAndResetRecoveryRequest,
+  rejectRecoveryRequest,
+} from '../controllers/adminController.js';
 import { authenticateToken, adminOnly, verifyAdminGate } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
@@ -36,5 +44,11 @@ router.get('/security-logs', getSecurityLogs);
 router.get('/users', getUsers);
 router.patch('/users/:id/role', updateUserRole);
 router.patch('/users/:id/status', updateUserStatus);
+
+// 6. Hàng Chờ Yêu Cầu Khôi Phục Mật Khẩu Thông Minh
+router.get('/recovery-requests', getRecoveryRequests);
+router.post('/recovery-requests/:id/questions', sendRecoveryQuestions);
+router.post('/recovery-requests/:id/reset', approveAndResetRecoveryRequest);
+router.post('/recovery-requests/:id/reject', rejectRecoveryRequest);
 
 export default router;

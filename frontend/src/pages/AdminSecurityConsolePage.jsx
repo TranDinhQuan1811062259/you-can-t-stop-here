@@ -1,7 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import apiClient from '../services/apiClient';
-import { getAdminUsers, updateAdminUserRole, updateAdminUserStatus } from '../services/adminService';
+import {
+  getAdminUsers,
+  updateAdminUserRole,
+  updateAdminUserStatus,
+  getRecoveryRequests,
+  sendRecoveryQuestions,
+  resetRecoveryPassword,
+  rejectRecoveryRequest,
+} from '../services/adminService';
 import { useAuth } from '../context/AuthContext';
 import { playClickSound } from '../utils/soundEffects';
 import { getActiveTheme, toggleTheme } from '../utils/themeUtils';
@@ -45,9 +53,51 @@ const getActionBadge = (action) => {
       return { text: 'USER BANNED', variant: 'is-danger' };
     case 'USER_UNBANNED':
       return { text: 'USER UNBANNED', variant: 'is-success' };
+    case 'AUTO_PASSWORD_RESET':
+      return { text: 'AUTO PW RESET', variant: 'is-success' };
+    case 'RECOVERY_REQUESTED':
+      return { text: 'RECOVERY REQ', variant: 'is-warn' };
+    case 'RECOVERY_QUESTIONS_SENT':
+      return { text: 'QUESTIONS SENT', variant: 'is-accent' };
+    case 'RECOVERY_ANSWERED':
+      return { text: 'USER ANSWERED', variant: 'is-purple' };
+    case 'ADMIN_PASSWORD_RESET':
+      return { text: 'ADMIN PW RESET', variant: 'is-success' };
+    case 'RECOVERY_REJECTED':
+      return { text: 'REJECTED REQ', variant: 'is-danger' };
     case 'PORTAL_VISITED':
     default:
       return { text: 'PORTAL VISITED', variant: 'is-accent' };
+  }
+};
+
+const getRecoverySecurityBadge = (securityStatus) => {
+  switch (securityStatus) {
+    case 'matched':
+      return { text: 'Khớp 100%', variant: 'is-success' };
+    case 'mismatched':
+      return { text: 'Chưa khớp câu hỏi', variant: 'is-danger' };
+    case 'not_set':
+    default:
+      return { text: 'Chưa thiết lập', variant: 'is-warn' };
+  }
+};
+
+const getRecoveryStatusBadge = (status) => {
+  switch (status) {
+    case 'auto_resolved':
+      return { text: 'Đã tự duyệt', variant: 'is-success' };
+    case 'resolved':
+      return { text: 'Đã cấp MK tạm', variant: 'is-success' };
+    case 'question_sent':
+      return { text: 'Đã gửi câu hỏi', variant: 'is-accent' };
+    case 'answered':
+      return { text: 'User đã trả lời', variant: 'is-purple' };
+    case 'rejected':
+      return { text: 'Đã từ chối', variant: 'is-danger' };
+    case 'pending':
+    default:
+      return { text: 'Chờ Admin xử lý', variant: 'is-warn' };
   }
 };
 
@@ -141,7 +191,30 @@ export const AdminSecurityConsolePage = () => {
   const [successMessage, setSuccessMessage] = useState('');
 
   // Tab navigation inside unlocked console
-  const [activeTab, setActiveTab] = useState('logs'); // 'logs' | 'users' | 'rbac'
+  const [activeTab, setActiveTab] = useState('logs'); // 'logs' | 'users' | 'rbac' | 'recovery'
+
+  // Tab 4: Recovery Requests Queue states
+  const [recoveryRequests, setRecoveryRequests] = useState([]);
+  const [recoveryStats, setRecoveryStats] = useState({
+    total: 0,
+    pending: 0,
+    question_sent: 0,
+    answered: 0,
+    auto_resolved: 0,
+    resolved: 0,
+    rejected: 0,
+    needsAttention: 0,
+  });
+  const [recoveryStatusFilter, setRecoveryStatusFilter] = useState('all');
+  const [isLoadingRecovery, setIsLoadingRecovery] = useState(false);
+  const [recoveryError, setRecoveryError] = useState('');
+  const [recoveryDialog, setRecoveryDialog] = useState(null); // { mode: 'questions' | 'reset' | 'reject', item }
+  const [adminOpenQuestions, setAdminOpenQuestions] = useState(['']);
+  const [recoveryContactEmailInput, setRecoveryContactEmailInput] = useState('');
+  const [recoveryCustomPassword, setRecoveryCustomPassword] = useState('');
+  const [recoveryRejectReason, setRecoveryRejectReason] = useState('');
+  const [recoveryModalError, setRecoveryModalError] = useState('');
+  const [isSubmittingRecovery, setIsSubmittingRecovery] = useState(false);
 
   // Tab 1: Security Logs states
   const [logs, setLogs] = useState([]);
@@ -215,6 +288,9 @@ export const AdminSecurityConsolePage = () => {
     setLogsError('');
     setUsersList([]);
     setUsersError('');
+    setRecoveryRequests([]);
+    setRecoveryError('');
+    setRecoveryDialog(null);
     setActionError('');
     setModalError('');
     setConfirmDialog(null);
@@ -416,11 +492,41 @@ export const AdminSecurityConsolePage = () => {
     }
   }, [isPinUnlocked, fetchSecurityLogs]);
 
+  const fetchRecoveryQueue = useCallback(async () => {
+    if (!isPinUnlocked) return;
+    setIsLoadingRecovery(true);
+    setRecoveryError('');
+    try {
+      const res = await getRecoveryRequests(recoveryStatusFilter);
+      const payload = res?.data || res || {};
+      setRecoveryRequests(Array.isArray(payload.requests) ? payload.requests : []);
+      if (payload.stats) {
+        setRecoveryStats(payload.stats);
+      }
+    } catch (err) {
+      if (err?.requireAdminPin) {
+        handlePinSessionExpired(err, 'Vui lòng xác thực lại Cổng Quản Trị 2 lớp!');
+      } else {
+        setRecoveryError(
+          err?.response?.data?.message || err?.message || 'Không thể tải hàng chờ khôi phục mật khẩu.'
+        );
+      }
+    } finally {
+      setIsLoadingRecovery(false);
+    }
+  }, [isPinUnlocked, recoveryStatusFilter, handlePinSessionExpired]);
+
   useEffect(() => {
     if (isPinUnlocked) {
       fetchUsersFromMongo();
     }
   }, [isPinUnlocked, fetchUsersFromMongo]);
+
+  useEffect(() => {
+    if (isPinUnlocked) {
+      fetchRecoveryQueue();
+    }
+  }, [isPinUnlocked, fetchRecoveryQueue]);
 
   // Lớp 1: Xác thực Mã PIN Quản Trị -> gửi Email OTP 6 số
   const handleVerifyPin = async (e) => {
@@ -610,7 +716,6 @@ export const AdminSecurityConsolePage = () => {
       if (data?.token && adminObj) {
         localStorage.setItem('token', data.token);
         localStorage.setItem('freedom_token', data.token);
-        localStorage.setItem('user', JSON.stringify(adminObj));
 
         if (typeof setToken === 'function') setToken(data.token);
         if (typeof setUser === 'function') setUser(adminObj);
@@ -709,6 +814,115 @@ export const AdminSecurityConsolePage = () => {
     playClickSound();
     const nextTheme = toggleTheme();
     setActiveTheme(nextTheme);
+  };
+
+  const openRecoveryDialog = (mode, item) => {
+    playClickSound();
+    setRecoveryModalError('');
+    setAdminOpenQuestions(
+      item?.adminQuestions?.length > 0
+        ? item.adminQuestions.map((q) => q.question).slice(0, 3)
+        : ['']
+    );
+    setRecoveryContactEmailInput(item?.email || item?.user?.email || '');
+    setRecoveryCustomPassword('');
+    setRecoveryRejectReason('');
+    setRecoveryDialog({ mode, item });
+  };
+
+  const handleRecoveryModalSubmit = async (e) => {
+    e.preventDefault();
+    if (!recoveryDialog || isSubmittingRecovery) return;
+    const { mode, item } = recoveryDialog;
+    setRecoveryModalError('');
+
+    if (mode === 'questions') {
+      const cleaned = adminOpenQuestions.map((q) => String(q || '').trim()).filter(Boolean);
+      if (cleaned.length < 1 || cleaned.length > 3) {
+        setRecoveryModalError('Vui lòng nhập từ 1 đến 3 câu hỏi mở xác minh.');
+        return;
+      }
+      if (cleaned.some((q) => q.length < 5)) {
+        setRecoveryModalError('Mỗi câu hỏi cần có ít nhất 5 ký tự.');
+        return;
+      }
+      const contactEmail = recoveryContactEmailInput.trim().toLowerCase();
+      if (!contactEmail) {
+        setRecoveryModalError('Cần có địa chỉ Email để gửi liên kết trả lời 1 lần.');
+        return;
+      }
+
+      setIsSubmittingRecovery(true);
+      try {
+        const res = await sendRecoveryQuestions(item._id, {
+          questions: cleaned,
+          contactEmail,
+        });
+        setRecoveryDialog(null);
+        showToast(res?.message || 'Đã gửi câu hỏi xác minh tới Email người dùng.');
+        await Promise.all([fetchRecoveryQueue(), fetchSecurityLogs()]);
+      } catch (err) {
+        if (err?.requireAdminPin) {
+          handlePinSessionExpired(err, 'Phiên mở khóa Admin đã hết hạn!');
+        } else {
+          setRecoveryModalError(err?.response?.data?.message || err?.message || 'Gửi câu hỏi thất bại.');
+        }
+      } finally {
+        setIsSubmittingRecovery(false);
+      }
+      return;
+    }
+
+    if (mode === 'reset') {
+      const customPw = recoveryCustomPassword.trim();
+      if (customPw && customPw.length < 6) {
+        setRecoveryModalError('Nếu tự nhập mật khẩu, tối thiểu phải có 6 ký tự (hoặc để trống để hệ thống tự sinh 8 ký tự).');
+        return;
+      }
+      const contactEmail = recoveryContactEmailInput.trim().toLowerCase();
+      if (!contactEmail) {
+        setRecoveryModalError('Cần có Email hợp lệ để gửi mật khẩu tạm thời qua Brevo.');
+        return;
+      }
+
+      setIsSubmittingRecovery(true);
+      try {
+        const res = await resetRecoveryPassword(item._id, {
+          ...(customPw ? { customPassword: customPw } : {}),
+          contactEmail,
+        });
+        setRecoveryDialog(null);
+        showToast(res?.message || 'Đã cấp mật khẩu tạm thời và gửi qua Email.');
+        await Promise.all([fetchRecoveryQueue(), fetchSecurityLogs()]);
+      } catch (err) {
+        if (err?.requireAdminPin) {
+          handlePinSessionExpired(err, 'Phiên mở khóa Admin đã hết hạn!');
+        } else {
+          setRecoveryModalError(err?.response?.data?.message || err?.message || 'Không thể cấp mật khẩu tạm.');
+        }
+      } finally {
+        setIsSubmittingRecovery(false);
+      }
+      return;
+    }
+
+    if (mode === 'reject') {
+      setIsSubmittingRecovery(true);
+      try {
+        const res = await rejectRecoveryRequest(item._id, recoveryRejectReason.trim());
+        setRecoveryDialog(null);
+        showToast(res?.message || 'Đã từ chối yêu cầu khôi phục.');
+        await Promise.all([fetchRecoveryQueue(), fetchSecurityLogs()]);
+      } catch (err) {
+        if (err?.requireAdminPin) {
+          handlePinSessionExpired(err, 'Phiên mở khóa Admin đã hết hạn!');
+        } else {
+          setRecoveryModalError(err?.response?.data?.message || err?.message || 'Không thể từ chối yêu cầu.');
+        }
+      } finally {
+        setIsSubmittingRecovery(false);
+      }
+    }
   };
 
   return (
@@ -1153,6 +1367,22 @@ export const AdminSecurityConsolePage = () => {
                 <span>🔑</span>
                 <span>Đội Ngũ &amp; Phân Quyền</span>
                 <span className="admin-tab-count">{usersStats.admin + usersStats.moderator}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'recovery'}
+                className={`admin-tab-btn ${activeTab === 'recovery' ? 'is-active' : ''}`}
+                onClick={() => {
+                  playClickSound();
+                  setActiveTab('recovery');
+                  setActionError('');
+                }}
+              >
+                <span>🛟</span>
+                <span>Yêu Cầu Khôi Phục</span>
+                <span className="admin-tab-count">{recoveryStats.needsAttention || 0}</span>
               </button>
             </nav>
 
@@ -1686,9 +1916,325 @@ export const AdminSecurityConsolePage = () => {
                 </div>
               </section>
             )}
+
+            {/* TAB 4: YÊU CẦU KHÔI PHỤC MẬT KHẨU */}
+            {activeTab === 'recovery' && (
+              <section role="tabpanel" aria-label="Yêu Cầu Khôi Phục Mật Khẩu">
+                <div className="admin-section-header">
+                  <h2 className="admin-section-title">
+                    <span>🛟</span>
+                    <span>Hàng Chờ Khôi Phục Mật Khẩu (MongoDB)</span>
+                  </h2>
+
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-primary"
+                    onClick={() => {
+                      playClickSound();
+                      fetchRecoveryQueue();
+                    }}
+                    disabled={isLoadingRecovery}
+                  >
+                    {isLoadingRecovery ? 'Đang tải...' : '🔄 Làm Mới'}
+                  </button>
+                </div>
+
+                <div className="admin-toolbar" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '1rem' }}>
+                  {[
+                    { id: 'all', label: `Tất cả (${recoveryStats.total || 0})` },
+                    { id: 'pending', label: `Chờ xử lý (${recoveryStats.pending || 0})` },
+                    { id: 'question_sent', label: `Đã gửi câu hỏi (${recoveryStats.question_sent || 0})` },
+                    { id: 'answered', label: `User đã trả lời (${recoveryStats.answered || 0})` },
+                    { id: 'auto_resolved', label: `Tự duyệt (${recoveryStats.auto_resolved || 0})` },
+                    { id: 'resolved', label: `Đã cấp MK (${recoveryStats.resolved || 0})` },
+                    { id: 'rejected', label: `Từ chối (${recoveryStats.rejected || 0})` },
+                  ].map((flt) => (
+                    <button
+                      key={flt.id}
+                      type="button"
+                      className={`admin-btn ${recoveryStatusFilter === flt.id ? 'admin-btn-solid' : ''}`}
+                      onClick={() => {
+                        playClickSound();
+                        setRecoveryStatusFilter(flt.id);
+                      }}
+                    >
+                      {flt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {recoveryError && (
+                  <div className="admin-alert is-error" role="alert">
+                    <span>⚠️ {recoveryError}</span>
+                  </div>
+                )}
+
+                <div className="admin-recovery-list">
+                  {recoveryRequests.length === 0 ? (
+                    <div className="admin-table-card" style={{ padding: '2rem', textAlign: 'center', color: 'var(--ac-text-muted)' }}>
+                      {isLoadingRecovery
+                        ? 'Đang tải danh sách yêu cầu khôi phục...'
+                        : 'Chưa có yêu cầu khôi phục mật khẩu nào trong bộ lọc này.'}
+                    </div>
+                  ) : (
+                    recoveryRequests.map((item) => {
+                      const secBadge = getRecoverySecurityBadge(item.securityCheckStatus);
+                      const statusBadge = getRecoveryStatusBadge(item.status);
+                      const isOpen = ['pending', 'question_sent', 'answered'].includes(item.status);
+
+                      return (
+                        <article key={item._id} className="admin-recovery-card">
+                          <div className="admin-recovery-card-head">
+                            <div>
+                              <div className="admin-recovery-id">
+                                <strong>{item.user?.name || 'Tài khoản'}</strong>
+                                <span style={{ color: 'var(--ac-text-muted)', fontSize: '0.8rem' }}>
+                                  • Định danh: <code>{item.identifier}</code>
+                                  {item.email ? ` • Email: ${item.email}` : ''}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--ac-text-muted)', marginTop: '4px' }}>
+                                Gửi lúc: {item.createdAt ? new Date(item.createdAt).toLocaleString('vi-VN') : 'N/A'}
+                                {item.resolvedAt ? ` • Xử lý lúc: ${new Date(item.resolvedAt).toLocaleString('vi-VN')}` : ''}
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              <span className={`admin-badge ${secBadge.variant}`}>{secBadge.text}</span>
+                              <span className={`admin-badge ${statusBadge.variant}`}>{statusBadge.text}</span>
+                            </div>
+                          </div>
+
+                          {item.note && (
+                            <div className="admin-recovery-note">
+                              <strong>Lời nhắn người dùng:</strong> {item.note}
+                            </div>
+                          )}
+
+                          {Array.isArray(item.adminQuestions) && item.adminQuestions.length > 0 && (
+                            <div className="admin-recovery-qa-box">
+                              <div style={{ fontWeight: 700, fontSize: '0.8rem', marginBottom: '6px', color: 'var(--ac-accent-text)' }}>
+                                Câu hỏi mở Admin ({item.adminQuestions.length}):
+                              </div>
+                              {item.adminQuestions.map((qa, qIdx) => (
+                                <div key={qIdx} className="admin-recovery-qa-item">
+                                  <div>
+                                    <strong>Câu {qIdx + 1}:</strong> {qa.question}
+                                  </div>
+                                  <div style={{ color: qa.answer ? 'var(--ac-success-text)' : 'var(--ac-text-muted)', marginTop: '2px' }}>
+                                    <strong>Trả lời:</strong> {qa.answer ? qa.answer : '(Chờ người dùng phản hồi)'}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {isOpen && (
+                            <div className="admin-recovery-actions">
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-primary"
+                                onClick={() => openRecoveryDialog('questions', item)}
+                              >
+                                ❓ Gửi Câu Hỏi Mở (1-3)
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-success-solid"
+                                onClick={() => openRecoveryDialog('reset', item)}
+                              >
+                                🔑 Duyệt &amp; Cấp MK Tạm
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-danger"
+                                onClick={() => openRecoveryDialog('reject', item)}
+                              >
+                                ✕ Từ Chối
+                              </button>
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+            )}
           </main>
         )}
       </div>
+
+      {/* Hộp thoại Xử Lý Yêu Cầu Khôi Phục Mật Khẩu */}
+      {recoveryDialog && (
+        <div
+          className="admin-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingRecovery) {
+              setRecoveryDialog(null);
+              setRecoveryModalError('');
+            }
+          }}
+        >
+          <div className="admin-modal-card" style={{ maxWidth: '520px' }}>
+            <h3 className="admin-modal-title">
+              {recoveryDialog.mode === 'questions'
+                ? '❓ Gửi Câu Hỏi Mở Xác Minh (1–3 câu)'
+                : recoveryDialog.mode === 'reset'
+                ? '🔑 Phê Duyệt & Cấp Mật Khẩu Tạm'
+                : '✕ Từ Chối Yêu Cầu Khôi Phục'}
+            </h3>
+
+            <p className="admin-modal-desc">
+              Tài khoản: <strong>{recoveryDialog.item?.user?.name || recoveryDialog.item?.identifier}</strong> (
+              <code>{recoveryDialog.item?.identifier}</code>)
+            </p>
+
+            {recoveryModalError && (
+              <div className="admin-alert is-error" role="alert" style={{ marginBottom: '0.75rem' }}>
+                <span>⚠️ {recoveryModalError}</span>
+              </div>
+            )}
+
+            <form noValidate onSubmit={handleRecoveryModalSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {(recoveryDialog.mode === 'questions' || recoveryDialog.mode === 'reset') && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px', color: 'var(--ac-text-soft)' }}>
+                    Email nhận {recoveryDialog.mode === 'questions' ? 'liên kết trả lời' : 'mật khẩu tạm'}
+                  </label>
+                  <input
+                    className="admin-input"
+                    type="email"
+                    placeholder="email-nhan-thong-bao@gmail.com"
+                    value={recoveryContactEmailInput}
+                    onChange={(e) => setRecoveryContactEmailInput(e.target.value)}
+                    disabled={isSubmittingRecovery}
+                  />
+                </div>
+              )}
+
+              {recoveryDialog.mode === 'questions' && (
+                <>
+                  {adminOpenQuestions.map((qVal, idx) => (
+                    <div key={idx}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                        <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ac-text-soft)' }}>
+                          Câu hỏi mở #{idx + 1}
+                        </label>
+                        {adminOpenQuestions.length > 1 && (
+                          <button
+                            type="button"
+                            className="admin-btn"
+                            style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                            disabled={isSubmittingRecovery}
+                            onClick={() =>
+                              setAdminOpenQuestions((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          >
+                            Xóa câu
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        className="admin-input"
+                        type="text"
+                        placeholder="Ví dụ: Hãy nêu tiêu đề bài viết gần nhất bạn từng đăng?"
+                        value={qVal}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setAdminOpenQuestions((prev) => prev.map((it, i) => (i === idx ? val : it)));
+                        }}
+                        disabled={isSubmittingRecovery}
+                      />
+                    </div>
+                  ))}
+                  {adminOpenQuestions.length < 3 && (
+                    <button
+                      type="button"
+                      className="admin-btn"
+                      disabled={isSubmittingRecovery}
+                      onClick={() => setAdminOpenQuestions((prev) => [...prev, ''])}
+                    >
+                      + Thêm câu hỏi mở (tối đa 3)
+                    </button>
+                  )}
+                </>
+              )}
+
+              {recoveryDialog.mode === 'reset' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px', color: 'var(--ac-text-soft)' }}>
+                    Mật khẩu tạm tùy chọn (để trống để tự sinh 8 ký tự ngẫu nhiên)
+                  </label>
+                  <input
+                    className="admin-input"
+                    type="text"
+                    placeholder="Tối thiểu 6 ký tự hoặc bỏ trống để tự động sinh"
+                    value={recoveryCustomPassword}
+                    onChange={(e) => setRecoveryCustomPassword(e.target.value)}
+                    disabled={isSubmittingRecovery}
+                  />
+                  <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--ac-text-muted)' }}>
+                    Hệ thống sẽ băm mật khẩu, bật nhắc đổi mật khẩu (`mustChangePassword: true`), và gửi trực tiếp qua Email Brevo.
+                  </p>
+                </div>
+              )}
+
+              {recoveryDialog.mode === 'reject' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px', color: 'var(--ac-text-soft)' }}>
+                    Lý do từ chối (lưu vào Audit Log, tùy chọn)
+                  </label>
+                  <input
+                    className="admin-input"
+                    type="text"
+                    placeholder="Ví dụ: Thông tin xác minh không trùng khớp"
+                    value={recoveryRejectReason}
+                    onChange={(e) => setRecoveryRejectReason(e.target.value)}
+                    disabled={isSubmittingRecovery}
+                  />
+                </div>
+              )}
+
+              <div className="admin-modal-footer">
+                <button
+                  type="button"
+                  className="admin-btn"
+                  disabled={isSubmittingRecovery}
+                  onClick={() => {
+                    playClickSound();
+                    setRecoveryDialog(null);
+                    setRecoveryModalError('');
+                  }}
+                >
+                  Hủy Bỏ
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingRecovery}
+                  className={`admin-btn ${
+                    recoveryDialog.mode === 'reject'
+                      ? 'admin-btn-danger-solid'
+                      : recoveryDialog.mode === 'reset'
+                      ? 'admin-btn-success-solid'
+                      : 'admin-btn-solid'
+                  }`}
+                >
+                  {isSubmittingRecovery
+                    ? 'Đang xử lý...'
+                    : recoveryDialog.mode === 'questions'
+                    ? 'Gửi Câu Hỏi & Link 24h'
+                    : recoveryDialog.mode === 'reset'
+                    ? 'Duyệt & Gửi MK qua Email'
+                    : 'Xác Nhận Từ Chối'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Hộp thoại Xác Nhận Thay Đổi Quyền / Khóa Tài Khoản */}
       {confirmDialog && (

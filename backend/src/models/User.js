@@ -74,6 +74,31 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
+    securityQuestions: {
+      type: [
+        {
+          question: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 200,
+          },
+          answerHash: {
+            type: String,
+            required: true,
+          },
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (arr) => !Array.isArray(arr) || arr.length <= 2,
+        message: 'Mỗi tài khoản chỉ được thiết lập tối đa 2 câu hỏi bảo mật.',
+      },
+    },
     tokenVersion: {
       type: Number,
       default: 0,

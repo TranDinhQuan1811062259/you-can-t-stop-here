@@ -155,6 +155,20 @@ export const otpTargetCooldownLimiter = (req, res, next) => {
   next();
 };
 
+export const recoveryRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 phút
+  limit: 8, // Tối đa 8 yêu cầu tra cứu / gửi khôi phục / 15 phút mỗi IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    return sendError(res, {
+      message: 'Bạn đã gửi quá nhiều yêu cầu khôi phục tài khoản. Vui lòng chờ 15 phút trước khi thử lại!',
+      status: 429,
+    });
+  },
+  skip: () => process.env.NODE_ENV === 'test',
+});
+
 /**
  * 4. Giới hạn tần suất tạo giọng nói A.I (Text-To-Speech) theo địa chỉ IP
  * - Tối đa 20 requests / 1 phút cho mỗi địa chỉ IP.

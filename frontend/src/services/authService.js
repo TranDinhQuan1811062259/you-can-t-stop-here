@@ -180,6 +180,52 @@ export const authService = {
     return apiClient.post('/auth/reset-password', payload);
   },
 
+  /**
+   * Thiết lập câu hỏi bảo mật (1-2 câu) vào MongoDB
+   */
+  updateSecurityQuestions: async (questions) => {
+    return apiClient.put('/auth/security-questions', { questions });
+  },
+
+  /**
+   * Đổi mật khẩu ngay cho user đang đăng nhập (xóa mustChangePassword)
+   */
+  changePassword: async (payload) => {
+    const res = await apiClient.post('/auth/change-password', payload);
+    if (res?.data?.token) {
+      saveSessionTokens(res.data);
+    }
+    return res;
+  },
+
+  /**
+   * Tra cứu câu hỏi bảo mật cho luồng khôi phục tài khoản
+   */
+  recoveryLookup: async (identifier) => {
+    return apiClient.post('/auth/recovery-lookup', { identifier });
+  },
+
+  /**
+   * Gửi yêu cầu khôi phục mật khẩu thông minh (tự động duyệt nếu khớp hoặc gửi hàng chờ Admin)
+   */
+  submitRecoveryRequest: async (payload) => {
+    return apiClient.post('/auth/recovery-request', payload);
+  },
+
+  /**
+   * Lấy câu hỏi mở Admin gửi qua liên kết 1 lần (/recovery-verify/:token)
+   */
+  getRecoveryVerifyDetails: async (token) => {
+    return apiClient.get(`/auth/recovery-verify/${encodeURIComponent(token)}`);
+  },
+
+  /**
+   * Gửi câu trả lời cho câu hỏi mở Admin (/recovery-verify/:token)
+   */
+  submitRecoveryVerifyAnswers: async (token, answers) => {
+    return apiClient.post(`/auth/recovery-verify/${encodeURIComponent(token)}`, { answers });
+  },
+
   googleLogin: async (credential) => {
     const res = await apiClient.post('/auth/google', { credential });
     if (res?.data?.token) {
@@ -196,16 +242,6 @@ export const authService = {
     return res;
   },
 
-  initQrSession: async () => apiClient.get('/auth/qr/generate'),
-
-  checkQrStatus: async (sessionId) => apiClient.get(`/auth/qr/status/${sessionId}`),
-
-  simulateQrScan: async (sessionId, email = '') =>
-    apiClient.post('/auth/qr/simulate', { sessionId, email }),
-
-  verifyQrSession: async (sessionId) =>
-    apiClient.post('/auth/qr/verify', { sessionId }),
-
   getMe: async (options = {}) => {
     return apiClient.get('/auth/me', {
       timeout: options.timeout || 25000,
@@ -214,7 +250,9 @@ export const authService = {
 
   updateProfile: async (profileData) => {
     const res = await apiClient.put('/auth/profile', profileData);
-    if (res?.success) {
+    if (res?.data?.token) {
+      saveSessionTokens(res.data);
+    } else if (res?.success) {
       invalidateUserProfileCache();
     }
     return res;

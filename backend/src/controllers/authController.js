@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import User from '../models/User.js';
 import OtpVerification from '../models/OtpVerification.js';
+import PasswordRecoveryRequest from '../models/PasswordRecoveryRequest.js';
 import Post from '../models/Post.js';
 import AdminAuditLog from '../models/AdminAuditLog.js';
 import { extractTelemetry } from '../utils/telemetryHelper.js';
@@ -16,7 +17,12 @@ import {
 } from '../utils/token.js';
 import { hashPassword, comparePassword } from '../utils/hash.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
-import { generateOtp, sendRegistrationOtp, sendOtpEmail as sendMailerOtp } from '../services/mailer.js';
+import {
+  generateOtp,
+  sendRegistrationOtp,
+  sendOtpEmail as sendMailerOtp,
+  sendTemporaryPasswordEmail,
+} from '../services/mailer.js';
 import { isSmsGatewayConfigured, sendOtpSms, sendLoginAlertSms } from '../services/smsService.js';
 import {
   USER_SAFE_PROJECTION,
@@ -29,6 +35,8 @@ import {
   hashOtpCode,
   verifyOtpHash,
   sanitizeUserForResponse,
+  generateTemporaryPassword,
+  hashVerifyToken,
 } from '../utils/identifier-helper.js';
 
 const OTP_EXPIRY_MS = 5 * 60 * 1000;
@@ -1215,6 +1223,7 @@ export const resetPassword = async (req, res) => {
     }
 
     user.password = await hashPassword(newPassword);
+    user.mustChangePassword = false;
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     clearUserOtpFields(user);
     await user.save();
@@ -1454,6 +1463,8 @@ export const updateProfile = async (req, res) => {
       socialLinks,
       customLayout,
       profileMusic,
+      currentPassword,
+      newPassword,
     } = req.body;
 
     if (!userId || !String(userId).match(/^[0-9a-fA-F]{24}$/)) {
@@ -1616,12 +1627,41 @@ export const updateProfile = async (req, res) => {
       };
     }
 
+    let passwordUpdated = false;
+    if (newPassword !== undefined && String(newPassword).length > 0) {
+      const cleanNewPw = String(newPassword);
+      if (cleanNewPw.length < 6 || cleanNewPw.length > 128) {
+        return sendError(res, {
+          message: 'Mật khẩu mới phải từ 6 đến 128 ký tự.',
+          status: 400,
+        });
+      }
+      if (!currentPassword || !(await user.comparePassword(String(currentPassword)))) {
+        return sendError(res, {
+          message: 'Mật khẩu hiện tại không chính xác.',
+          status: 400,
+        });
+      }
+      user.password = await hashPassword(cleanNewPw);
+      user.mustChangePassword = false;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
+      passwordUpdated = true;
+    }
+
     await user.save();
 
     if (previousName !== user.name) {
       await Post.updateMany({ user: user._id }, { $set: { author: user.name } }).catch((e) =>
         console.warn('Đồng bộ tên tác giả bài viết:', e.message)
       );
+    }
+
+    if (passwordUpdated) {
+      const sessionPayload = await issueAuthSessionPayload(user);
+      return sendSuccess(res, {
+        message: 'Cập nhật hồ sơ và mật khẩu mới thành công!',
+        data: sessionPayload,
+      });
     }
 
     return sendSuccess(res, {
@@ -2391,17 +2431,17 @@ export const googleLogin = async (req, res) => {
         const telemetry = extractTelemetry(req);
         try {
           await AdminAuditLog.create({
-            adminId: user._id,
-            adminEmail: user.email,
-            adminName: user.name,
-            action: 'ADMIN_GOOGLE_OAUTH_LOGIN',
-            ipAddress: telemetry.ipAddress,
-            country: telemetry.country,
-            city: telemetry.city,
-            isp: telemetry.isp,
+            action: 'LOGIN_SUCCESS',
+            email: user.email,
+            ip: telemetry.ip,
+            location: telemetry.location,
             userAgent: telemetry.userAgent,
-            status: 'SUCCESS',
-            details: `Quản trị viên ${user.name} đăng nhập bằng Google OAuth.`,
+            timeVn: telemetry.timeVn,
+            details: {
+              method: 'google_oauth',
+              adminId: String(user._id),
+              adminName: user.name,
+            },
           });
         } catch (auditErr) {
           console.warn('[Admin Google Login] Ghi Audit Log thất bại:', auditErr.message);
@@ -2451,6 +2491,543 @@ export const googleLogin = async (req, res) => {
     console.error('[Google Login Error]:', error);
     return sendError(res, {
       message: error.message || 'Lỗi xác thực Google OAuth.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 19. Thiết lập Câu hỏi bảo mật (1 - 2 câu) trên MongoDB
+ * PUT /api/auth/security-questions
+ */
+export const updateSecurityQuestions = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const userId = req.user?._id;
+    if (!userId || !String(userId).match(/^[0-9a-fA-F]{24}$/)) {
+      return sendError(res, { message: 'Phiên đăng nhập không hợp lệ.', status: 401 });
+    }
+
+    const rawQuestions = req.body?.questions;
+    if (!Array.isArray(rawQuestions)) {
+      return sendError(res, {
+        message: 'Dữ liệu câu hỏi bảo mật không hợp lệ.',
+        status: 400,
+      });
+    }
+
+    if (rawQuestions.length > 2) {
+      return sendError(res, {
+        message: 'Mỗi tài khoản chỉ được thiết lập tối đa 2 câu hỏi bảo mật.',
+        status: 400,
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
+    }
+
+    if (rawQuestions.length === 0) {
+      user.securityQuestions = [];
+      await user.save();
+      return sendSuccess(res, {
+        message: 'Đã xóa danh sách câu hỏi bảo mật.',
+        data: sanitizeUserForResponse(user),
+      });
+    }
+
+    const hashedItems = [];
+    const seenQuestions = new Set();
+
+    for (let i = 0; i < rawQuestions.length; i += 1) {
+      const qText = String(rawQuestions[i]?.question || '').trim();
+      const rawAns = String(rawQuestions[i]?.answer || '').trim().toLowerCase();
+
+      if (qText.length < 5 || qText.length > 200) {
+        return sendError(res, {
+          message: `Câu hỏi bảo mật #${i + 1} phải dài từ 5 đến 200 ký tự.`,
+          status: 400,
+        });
+      }
+      if (!rawAns || rawAns.length > 150) {
+        return sendError(res, {
+          message: `Vui lòng nhập câu trả lời cho câu hỏi #${i + 1}.`,
+          status: 400,
+        });
+      }
+      const normQKey = qText.toLowerCase();
+      if (seenQuestions.has(normQKey)) {
+        return sendError(res, {
+          message: 'Hai câu hỏi bảo mật không được trùng lặp nhau.',
+          status: 400,
+        });
+      }
+      seenQuestions.add(normQKey);
+
+      const answerHash = await hashPassword(rawAns);
+      hashedItems.push({ question: qText, answerHash });
+    }
+
+    user.securityQuestions = hashedItems;
+    await user.save();
+
+    return sendSuccess(res, {
+      message: `Đã lưu ${hashedItems.length} câu hỏi bảo mật cho tài khoản thành công!`,
+      data: sanitizeUserForResponse(user),
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi khi lưu câu hỏi bảo mật.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 20. Đổi mật khẩu ngay cho user đang đăng nhập (xóa cờ mustChangePassword)
+ * POST /api/auth/change-password
+ */
+export const changePassword = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const userId = req.user?._id;
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (!userId || !String(userId).match(/^[0-9a-fA-F]{24}$/)) {
+      return sendError(res, { message: 'Phiên đăng nhập không hợp lệ.', status: 401 });
+    }
+
+    if (!currentPassword || !newPassword) {
+      return sendError(res, {
+        message: 'Vui lòng nhập mật khẩu hiện tại (hoặc mật khẩu tạm) và mật khẩu mới.',
+        status: 400,
+      });
+    }
+
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return sendError(res, {
+        message: 'Mật khẩu mới phải từ 6 đến 128 ký tự.',
+        status: 400,
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
+    }
+
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      return sendError(res, {
+        message: 'Mật khẩu hiện tại không chính xác.',
+        status: 400,
+      });
+    }
+
+    user.password = await hashPassword(newPassword);
+    user.mustChangePassword = false;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    clearUserOtpFields(user);
+    await user.save();
+
+    const sessionPayload = await issueAuthSessionPayload(user);
+    return sendSuccess(res, {
+      message: 'Đổi mật khẩu mới thành công!',
+      data: sessionPayload,
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi khi đổi mật khẩu.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 21. Tra cứu câu hỏi bảo mật (chỉ trả question, tuyệt đối không trả answerHash)
+ * POST /api/auth/recovery-lookup
+ */
+export const recoveryLookup = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const rawIdentifier = String(
+      req.body?.identifier || req.body?.email || req.body?.phone || ''
+    ).trim();
+
+    if (!rawIdentifier) {
+      return sendError(res, {
+        message: 'Vui lòng nhập Email hoặc Số điện thoại của tài khoản.',
+        status: 400,
+      });
+    }
+
+    const parsed = parseAuthIdentifier(rawIdentifier);
+    if (!parsed.valid) {
+      return sendError(res, {
+        message: parsed.type === 'email'
+          ? 'Định dạng Email không hợp lệ.'
+          : 'Số điện thoại Việt Nam phải gồm 10 chữ số hợp lệ.',
+        status: 400,
+      });
+    }
+
+    const user = await findUserByAuthIdentifier(parsed, { withProjection: true });
+    if (!user) {
+      return sendError(res, {
+        message: 'Không tìm thấy tài khoản nào khớp với Email hoặc Số điện thoại này.',
+        status: 404,
+      });
+    }
+
+    if (user.status === 'banned') {
+      return sendError(res, {
+        message: 'Tài khoản này đang bị khóa bởi Quản trị viên.',
+        status: 403,
+        code: 'ACCOUNT_BANNED',
+      });
+    }
+
+    const questions = Array.isArray(user.securityQuestions)
+      ? user.securityQuestions.map((sq) => String(sq.question || '').trim()).filter(Boolean)
+      : [];
+
+    return sendSuccess(res, {
+      message: 'Tra cứu thông tin khôi phục thành công.',
+      data: {
+        found: true,
+        identifier: parsed.value,
+        hasEmail: Boolean(user.email),
+        maskedEmail: user.email ? maskEmail(user.email) : '',
+        hasSecurityQuestions: questions.length > 0,
+        questions,
+      },
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi tra cứu tài khoản khôi phục.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 22. Gửi yêu cầu Khôi phục mật khẩu thông minh (Auto-Approve nếu khớp 100% + Hàng chờ Admin)
+ * POST /api/auth/recovery-request
+ */
+export const submitRecoveryRequest = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const rawIdentifier = String(
+      req.body?.identifier || req.body?.email || req.body?.phone || ''
+    ).trim();
+    const rawAnswers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    const cleanNote = String(req.body?.note || '').trim().slice(0, 1000);
+    const rawContactEmail = String(req.body?.contactEmail || '').trim().toLowerCase();
+
+    if (!rawIdentifier) {
+      return sendError(res, {
+        message: 'Vui lòng nhập Email hoặc Số điện thoại cần khôi phục.',
+        status: 400,
+      });
+    }
+
+    const parsed = parseAuthIdentifier(rawIdentifier);
+    if (!parsed.valid) {
+      return sendError(res, {
+        message: 'Email hoặc Số điện thoại không đúng định dạng.',
+        status: 400,
+      });
+    }
+
+    if (rawContactEmail && !isValidEmail(rawContactEmail)) {
+      return sendError(res, {
+        message: 'Email liên hệ nhận phản hồi không đúng định dạng.',
+        status: 400,
+      });
+    }
+
+    const user = await findUserByAuthIdentifier(parsed);
+    if (!user) {
+      return sendError(res, {
+        message: 'Không tìm thấy tài khoản nào khớp với thông tin đã nhập.',
+        status: 404,
+      });
+    }
+
+    if (user.status === 'banned') {
+      return sendError(res, {
+        message: 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
+        status: 403,
+        code: 'ACCOUNT_BANNED',
+      });
+    }
+
+    const telemetry = extractTelemetry(req);
+    const savedQuestions = Array.isArray(user.securityQuestions) ? user.securityQuestions : [];
+
+    let securityCheckStatus = 'not_set';
+    if (savedQuestions.length > 0) {
+      let allMatched = rawAnswers.length === savedQuestions.length;
+      if (allMatched) {
+        for (let i = 0; i < savedQuestions.length; i += 1) {
+          const candidate = String(rawAnswers[i] || '').trim().toLowerCase();
+          if (!candidate) {
+            allMatched = false;
+            break;
+          }
+          const ok = await comparePassword(candidate, savedQuestions[i].answerHash);
+          if (!ok) {
+            allMatched = false;
+            break;
+          }
+        }
+      }
+      securityCheckStatus = allMatched ? 'matched' : 'mismatched';
+    }
+
+    // Nhánh 1: Tự động duyệt nếu khớp 100% câu hỏi bảo mật & có Email gốc
+    if (securityCheckStatus === 'matched' && user.email) {
+      const tempPassword = generateTemporaryPassword(8);
+
+      try {
+        await sendTemporaryPasswordEmail({
+          toEmail: user.email,
+          userName: user.name,
+          tempPassword,
+          isAutoApproved: true,
+        });
+      } catch (mailErr) {
+        return sendError(res, {
+          message: mailErr?.message || 'Không thể gửi mật khẩu tạm tới Email lúc này. Vui lòng thử lại sau.',
+          status: 503,
+        });
+      }
+
+      user.password = await hashPassword(tempPassword);
+      user.mustChangePassword = true;
+      user.isVerified = true;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
+      clearUserOtpFields(user);
+      await user.save();
+
+      const recoveryDoc = await PasswordRecoveryRequest.create({
+        identifier: parsed.value,
+        email: user.email,
+        userId: user._id,
+        note: cleanNote,
+        securityCheckStatus: 'matched',
+        status: 'auto_resolved',
+        resolvedAt: new Date(),
+        resolvedByEmail: 'AUTO_SYSTEM',
+      });
+
+      await AdminAuditLog.create({
+        action: 'AUTO_PASSWORD_RESET',
+        email: user.email,
+        ip: telemetry.ip,
+        location: telemetry.location,
+        userAgent: telemetry.userAgent,
+        timeVn: telemetry.timeVn,
+        details: {
+          requestId: String(recoveryDoc._id),
+          userId: String(user._id),
+          identifier: parsed.value,
+        },
+      }).catch(() => {});
+
+      return sendSuccess(res, {
+        message: `Xác minh câu hỏi bảo mật thành công! Mật khẩu tạm thời đã được gửi tới Email gốc (${maskEmail(user.email)}).`,
+        data: {
+          outcome: 'auto_resolved',
+          maskedEmail: maskEmail(user.email),
+        },
+      });
+    }
+
+    // Nhánh 2: Không khớp câu hỏi hoặc chưa cài -> Chuyển hàng chờ Admin duyệt thủ công
+    const contactEmail = user.email || rawContactEmail || '';
+    const recoveryDoc = await PasswordRecoveryRequest.create({
+      identifier: parsed.value,
+      email: contactEmail,
+      userId: user._id,
+      note: cleanNote,
+      securityCheckStatus,
+      status: 'pending',
+    });
+
+    await AdminAuditLog.create({
+      action: 'RECOVERY_REQUESTED',
+      email: contactEmail || parsed.value,
+      ip: telemetry.ip,
+      location: telemetry.location,
+      userAgent: telemetry.userAgent,
+      timeVn: telemetry.timeVn,
+      details: {
+        requestId: String(recoveryDoc._id),
+        userId: String(user._id),
+        securityCheckStatus,
+        note: cleanNote.slice(0, 200),
+      },
+    }).catch(() => {});
+
+    return sendSuccess(res, {
+      status: 201,
+      message:
+        securityCheckStatus === 'mismatched'
+          ? 'Câu trả lời bảo mật chưa khớp hoàn toàn. Yêu cầu đã được chuyển vào hàng chờ Quản trị viên kiểm tra và phản hồi qua Email.'
+          : 'Yêu cầu khôi phục mật khẩu đã được gửi tới Quản trị viên. Vui lòng theo dõi Email để nhận câu hỏi xác minh hoặc mật khẩu mới.',
+      data: {
+        outcome: 'pending',
+        requestId: recoveryDoc._id,
+        securityCheckStatus,
+        maskedEmail: contactEmail ? maskEmail(contactEmail) : '',
+      },
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi khi gửi yêu cầu khôi phục mật khẩu.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 23. Lấy danh sách câu hỏi mở từ Admin qua link 1 lần (/recovery-verify/:token)
+ * GET /api/auth/recovery-verify/:token
+ */
+export const getRecoveryVerifyDetails = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const rawToken = String(req.params?.token || '').trim();
+    if (!rawToken || rawToken.length < 20) {
+      return sendError(res, {
+        message: 'Liên kết xác minh không hợp lệ.',
+        status: 400,
+      });
+    }
+
+    const tokenHash = hashVerifyToken(rawToken);
+    const reqDoc = await PasswordRecoveryRequest.findOne({ verifyTokenHash: tokenHash })
+      .populate('userId', 'name')
+      .lean();
+
+    if (!reqDoc || reqDoc.status !== 'question_sent') {
+      return sendError(res, {
+        message: 'Liên kết xác minh này không tồn tại hoặc đã được sử dụng.',
+        status: 404,
+      });
+    }
+
+    if (!reqDoc.verifyTokenExpires || Date.now() > new Date(reqDoc.verifyTokenExpires).getTime()) {
+      return sendError(res, {
+        message: 'Liên kết xác minh này đã hết hạn (quá 24 giờ). Vui lòng gửi yêu cầu mới.',
+        status: 410,
+      });
+    }
+
+    return sendSuccess(res, {
+      message: 'Tải câu hỏi xác minh thành công.',
+      data: {
+        userName: reqDoc.userId?.name || '',
+        maskedEmail: reqDoc.email ? maskEmail(reqDoc.email) : '',
+        questions: (reqDoc.adminQuestions || []).map((q) => q.question),
+        expiresAt: reqDoc.verifyTokenExpires,
+      },
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi tải thông tin xác minh.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 24. User gửi câu trả lời cho các câu hỏi mở của Admin (link dùng 1 lần)
+ * POST /api/auth/recovery-verify/:token
+ */
+export const submitRecoveryVerifyAnswers = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const rawToken = String(req.params?.token || '').trim();
+    const rawAnswers = req.body?.answers;
+
+    if (!rawToken || rawToken.length < 20) {
+      return sendError(res, { message: 'Liên kết xác minh không hợp lệ.', status: 400 });
+    }
+
+    const tokenHash = hashVerifyToken(rawToken);
+    const reqDoc = await PasswordRecoveryRequest.findOne({ verifyTokenHash: tokenHash });
+
+    if (!reqDoc || reqDoc.status !== 'question_sent') {
+      return sendError(res, {
+        message: 'Liên kết xác minh này không tồn tại hoặc đã được hoàn tất trước đó.',
+        status: 404,
+      });
+    }
+
+    if (!reqDoc.verifyTokenExpires || Date.now() > new Date(reqDoc.verifyTokenExpires).getTime()) {
+      reqDoc.verifyTokenHash = undefined;
+      reqDoc.verifyTokenExpires = null;
+      await reqDoc.save().catch(() => {});
+      return sendError(res, {
+        message: 'Liên kết xác minh đã hết hạn (quá 24 giờ).',
+        status: 410,
+      });
+    }
+
+    const totalQ = Array.isArray(reqDoc.adminQuestions) ? reqDoc.adminQuestions.length : 0;
+    if (!Array.isArray(rawAnswers) || rawAnswers.length !== totalQ) {
+      return sendError(res, {
+        message: `Vui lòng trả lời đầy đủ tất cả ${totalQ} câu hỏi.`,
+        status: 400,
+      });
+    }
+
+    for (let i = 0; i < totalQ; i += 1) {
+      const cleanAns = String(rawAnswers[i] || '').trim().slice(0, 500);
+      if (!cleanAns) {
+        return sendError(res, {
+          message: `Vui lòng nhập câu trả lời cho câu hỏi số ${i + 1}.`,
+          status: 400,
+        });
+      }
+      reqDoc.adminQuestions[i].answer = cleanAns;
+    }
+
+    reqDoc.status = 'answered';
+    reqDoc.verifyTokenHash = undefined;
+    reqDoc.verifyTokenExpires = null;
+    await reqDoc.save();
+
+    const telemetry = extractTelemetry(req);
+    await AdminAuditLog.create({
+      action: 'RECOVERY_ANSWERED',
+      email: reqDoc.email || reqDoc.identifier,
+      ip: telemetry.ip,
+      location: telemetry.location,
+      userAgent: telemetry.userAgent,
+      timeVn: telemetry.timeVn,
+      details: {
+        requestId: String(reqDoc._id),
+        questionsCount: totalQ,
+      },
+    }).catch(() => {});
+
+    return sendSuccess(res, {
+      message: 'Đã gửi câu trả lời xác minh tới Quản trị viên! Vui lòng kiểm tra Email sau khi Admin phê duyệt.',
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi khi gửi câu trả lời xác minh.',
       status: 500,
     });
   }

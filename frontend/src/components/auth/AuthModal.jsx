@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../../context/AuthContext';
-import { authService } from '../../services/authService';
 import { playClickSound } from '../../utils/soundEffects';
 import { detectAuthIdentifier, isValidEmailInput } from '../../utils/auth-identifier';
 
@@ -23,16 +22,17 @@ export const AuthModal = () => {
     verifyLoginOtp,
     forgotPassword,
     resetPassword,
+    recoveryLookup,
+    submitRecoveryRequest,
     loginWithGoogle,
-    applyAuthenticatedSession,
   } = useAuth();
 
   // Mode: 'login' | 'register'
-  // Login method: 'password' | 'otp' | 'qr'
+  // Login method: 'password' | 'otp'
   const [loginMethod, setLoginMethod] = useState('password');
 
-  // Sub-views
-  // null | 'register-otp' | 'login-otp-verify' | 'forgot-request' | 'forgot-reset'
+  // Sub-views:
+  // null | 'register-otp' | 'login-otp-verify' | 'forgot-request' | 'forgot-reset' | 'recovery-questions' | 'recovery-done'
   const [subStep, setSubStep] = useState(null);
 
   // Shared inputs
@@ -54,34 +54,25 @@ export const AuthModal = () => {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
 
+  // Smart Recovery (Security Questions + Admin Queue)
+  const [recoveryMeta, setRecoveryMeta] = useState({
+    hasEmail: true,
+    maskedEmail: '',
+    hasSecurityQuestions: false,
+    questions: [],
+  });
+  const [recoveryAnswers, setRecoveryAnswers] = useState([]);
+  const [recoveryNote, setRecoveryNote] = useState('');
+  const [recoveryContactEmail, setRecoveryContactEmail] = useState('');
+  const [recoveryResult, setRecoveryResult] = useState(null);
+
   // Status / Feedback
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showColdStartHint, setShowColdStartHint] = useState(false);
 
-  // QR Login state
-  const [qrStatus, setQrStatus] = useState('idle');
-  const [qrPayload, setQrPayload] = useState('');
-  const [qrSessionId, setQrSessionId] = useState('');
-  const [qrCountdown, setQrCountdown] = useState(120);
-  const [qrError, setQrError] = useState('');
-
-  const qrPollRef = useRef(null);
-  const qrTimerRef = useRef(null);
   const coldStartTimerRef = useRef(null);
-  const submitSuccessTimerRef = useRef(null);
-
-  const stopQrPolling = useCallback(() => {
-    if (qrPollRef.current) {
-      clearInterval(qrPollRef.current);
-      qrPollRef.current = null;
-    }
-    if (qrTimerRef.current) {
-      clearInterval(qrTimerRef.current);
-      qrTimerRef.current = null;
-    }
-  }, []);
 
   const clearColdStartTimer = useCallback(() => {
     if (coldStartTimerRef.current) {
@@ -106,77 +97,12 @@ export const AuthModal = () => {
     setIsSubmitting(false);
   }, [clearColdStartTimer]);
 
-  const startQrSession = useCallback(async () => {
-    stopQrPolling();
-    setQrStatus('loading');
-    setQrError('');
-    setQrPayload('');
-
-    try {
-      const res = await authService.initQrSession();
-      const data = res?.data;
-      if (!data?.sessionId || !data?.qrPayload) {
-        throw new Error('Không nhận được phiên QR hợp lệ.');
-      }
-
-      setQrSessionId(data.sessionId);
-      setQrPayload(data.qrPayload);
-      setQrCountdown(data.expiresInSeconds || 120);
-      setQrStatus('pending');
-
-      qrTimerRef.current = setInterval(() => {
-        setQrCountdown((prev) => {
-          if (prev <= 1) {
-            stopQrPolling();
-            setQrStatus('expired');
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      qrPollRef.current = setInterval(async () => {
-        try {
-          const statusRes = await authService.checkQrStatus(data.sessionId);
-          const statusData = statusRes?.data;
-          if (!statusData) return;
-
-          if (statusData.status === 'expired') {
-            stopQrPolling();
-            setQrStatus('expired');
-          } else if (statusData.status === 'authenticated' && statusData.token) {
-            stopQrPolling();
-            setQrStatus('authenticated');
-            applyAuthenticatedSession({
-              token: statusData.token,
-              refreshToken: statusData.refreshToken,
-              user: statusData.user,
-            });
-            setSuccessMsg('Đăng nhập bằng mã QR thành công!');
-            submitSuccessTimerRef.current = setTimeout(() => {
-              setIsAuthModalOpen(false);
-            }, 600);
-          }
-        } catch (_) {}
-      }, 2200);
-    } catch (err) {
-      setQrError(err?.response?.data?.message || err?.message || 'Không thể khởi tạo mã QR.');
-      setQrStatus('idle');
-    }
-  }, [applyAuthenticatedSession, setIsAuthModalOpen, stopQrPolling]);
-
-  // Dọn dẹp timers khi unmount
   useEffect(() => {
     return () => {
-      stopQrPolling();
       clearColdStartTimer();
-      if (submitSuccessTimerRef.current) {
-        clearTimeout(submitSuccessTimerRef.current);
-      }
     };
-  }, [stopQrPolling, clearColdStartTimer]);
+  }, [clearColdStartTimer]);
 
-  // Countdown gửi lại OTP 60s
   useEffect(() => {
     if (otpCooldown <= 0) return undefined;
     const timer = setInterval(() => {
@@ -185,10 +111,8 @@ export const AuthModal = () => {
     return () => clearInterval(timer);
   }, [otpCooldown]);
 
-  // Reset nhẹ khi mở/đóng modal
   useEffect(() => {
     if (!isAuthModalOpen) {
-      stopQrPolling();
       clearColdStartTimer();
       return;
     }
@@ -196,18 +120,9 @@ export const AuthModal = () => {
     setSuccessMsg('');
     setSubStep(null);
     setOtpCode('');
-  }, [isAuthModalOpen, stopQrPolling, clearColdStartTimer]);
+    setRecoveryResult(null);
+  }, [isAuthModalOpen, clearColdStartTimer]);
 
-  // Tự khởi tạo QR khi chọn tab Quét QR
-  useEffect(() => {
-    if (isAuthModalOpen && authMode === 'login' && loginMethod === 'qr' && !subStep) {
-      startQrSession();
-    } else {
-      stopQrPolling();
-    }
-  }, [isAuthModalOpen, authMode, loginMethod, subStep, startQrSession, stopQrPolling]);
-
-  // Đóng modal bằng phím Escape
   useEffect(() => {
     if (!isAuthModalOpen) return undefined;
     const handleEsc = (e) => {
@@ -246,7 +161,7 @@ export const AuthModal = () => {
     (parsedRegIdentifier.looksLikePhone || parsedRegIdentifier.type === 'phone' || needsPhoneEmailField);
 
   // ========================================================
-  // 1. ĐĂNG KÝ BƯỚC 1: TẠO BẢN GHI CHƯA KÍCH HOẠT & GỬI OTP
+  // 1. ĐĂNG KÝ BƯỚC 1 & 2 (OTP KÍCH HOẠT TÀI KHOẢN)
   // ========================================================
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
@@ -326,9 +241,6 @@ export const AuthModal = () => {
     }
   };
 
-  // ========================================================
-  // 2. ĐĂNG KÝ BƯỚC 2: XÁC THỰC OTP KÍCH HOẠT TÀI KHOẢN
-  // ========================================================
   const handleVerifyRegisterOtp = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -357,7 +269,7 @@ export const AuthModal = () => {
   };
 
   // ========================================================
-  // 3. ĐĂNG NHẬP BẰNG MẬT KHẨU (EMAIL HOẶC SĐT)
+  // 2. ĐĂNG NHẬP BẰNG MẬT KHẨU & MÃ OTP
   // ========================================================
   const handlePasswordLogin = async (e) => {
     e.preventDefault();
@@ -403,15 +315,11 @@ export const AuthModal = () => {
     }
   };
 
-  // ========================================================
-  // 4. ĐĂNG NHẬP BẰNG MÃ OTP (GỬI & XÁC THỰC)
-  // ========================================================
   const handleSendLoginOtp = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
 
-    const cleanIdentifier = identifier.trim();
-    const parsed = detectAuthIdentifier(cleanIdentifier);
+    const parsed = detectAuthIdentifier(identifier.trim());
     if (!parsed.valid) {
       setErrorMsg(
         parsed.looksLikePhone
@@ -475,7 +383,7 @@ export const AuthModal = () => {
   };
 
   // ========================================================
-  // 5. QUÊN MẬT KHẨU & ĐẶT LẠI MẬT KHẨU QUA OTP
+  // 3. QUÊN MẬT KHẨU: NHÁNH A (EMAIL OTP) & NHÁNH B (CÂU HỎI BẢO MẬT / ADMIN)
   // ========================================================
   const handleForgotPasswordRequest = async (e) => {
     e.preventDefault();
@@ -504,6 +412,89 @@ export const AuthModal = () => {
       setSuccessMsg(res?.message || `Mã OTP khôi phục đã được gửi đến ${data?.deliveryTarget || parsed.normalized}.`);
     } catch (err) {
       setErrorMsg(err?.response?.data?.message || err?.message || 'Không thể gửi yêu cầu khôi phục mật khẩu.');
+    } finally {
+      endRequestTracking();
+    }
+  };
+
+  const handleStartSmartRecovery = async () => {
+    if (isSubmitting) return;
+
+    const parsed = detectAuthIdentifier(identifier.trim());
+    if (!parsed.valid) {
+      setErrorMsg('Vui lòng nhập Email hoặc Số điện thoại của tài khoản trước khi tiếp tục.');
+      return;
+    }
+
+    if (playClickSound) playClickSound();
+    beginRequestTracking();
+
+    try {
+      const res = await recoveryLookup(parsed.normalized);
+      const data = res?.data || {};
+      const qList = Array.isArray(data.questions) ? data.questions : [];
+      setIdentifier(data.identifier || parsed.normalized);
+      setRecoveryMeta({
+        hasEmail: Boolean(data.hasEmail),
+        maskedEmail: data.maskedEmail || '',
+        hasSecurityQuestions: Boolean(data.hasSecurityQuestions && qList.length > 0),
+        questions: qList,
+      });
+      setRecoveryAnswers(qList.map(() => ''));
+      setRecoveryNote('');
+      setRecoveryContactEmail('');
+      setSubStep('recovery-questions');
+    } catch (err) {
+      setErrorMsg(
+        err?.response?.data?.message || err?.message || 'Không tìm thấy tài khoản phù hợp để khôi phục.'
+      );
+    } finally {
+      endRequestTracking();
+    }
+  };
+
+  const handleSubmitSmartRecovery = async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const cleanAnswers = recoveryAnswers.map((a) => String(a || '').trim());
+    const cleanNote = recoveryNote.trim();
+    const cleanContactEmail = recoveryContactEmail.trim().toLowerCase();
+
+    if (recoveryMeta.hasSecurityQuestions) {
+      if (cleanAnswers.some((a) => !a)) {
+        setErrorMsg('Vui lòng nhập câu trả lời cho các câu hỏi bảo mật.');
+        return;
+      }
+    } else if (cleanNote.length < 5) {
+      setErrorMsg('Vui lòng mô tả ngắn thông tin xác minh để Quản trị viên hỗ trợ kiểm tra.');
+      return;
+    }
+
+    if (!recoveryMeta.hasEmail && cleanContactEmail && !isValidEmailInput(cleanContactEmail)) {
+      setErrorMsg('Email liên hệ nhận phản hồi không đúng định dạng.');
+      return;
+    }
+
+    if (playClickSound) playClickSound();
+    beginRequestTracking();
+
+    try {
+      const res = await submitRecoveryRequest({
+        identifier: identifier.trim(),
+        answers: recoveryMeta.hasSecurityQuestions ? cleanAnswers : [],
+        note: cleanNote,
+        ...(cleanContactEmail ? { contactEmail: cleanContactEmail } : {}),
+      });
+      const data = res?.data || {};
+      setRecoveryResult({
+        outcome: data.outcome || 'pending',
+        maskedEmail: data.maskedEmail || recoveryMeta.maskedEmail,
+        message: res?.message || 'Yêu cầu khôi phục đã được ghi nhận.',
+      });
+      setSubStep('recovery-done');
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.message || err?.message || 'Không thể gửi yêu cầu khôi phục lúc này.');
     } finally {
       endRequestTracking();
     }
@@ -552,7 +543,7 @@ export const AuthModal = () => {
   };
 
   // ========================================================
-  // 6. GỬI LẠI OTP CHUNG CHO MỌI LUỒNG (COOLDOWN 60S)
+  // 4. GỬI LẠI OTP & GOOGLE SIGN-IN
   // ========================================================
   const handleResendOtp = async (purpose) => {
     if (otpCooldown > 0 || isSubmitting) return;
@@ -579,9 +570,6 @@ export const AuthModal = () => {
     }
   };
 
-  // ========================================================
-  // 7. GOOGLE SIGN-IN
-  // ========================================================
   const handleGoogleSuccess = async (credentialResponse) => {
     const credential = credentialResponse?.credential;
     if (!credential || isSubmitting) return;
@@ -590,19 +578,6 @@ export const AuthModal = () => {
       await loginWithGoogle(credential);
     } catch (err) {
       setErrorMsg(err?.response?.data?.message || err?.message || 'Đăng nhập bằng Google thất bại.');
-    } finally {
-      endRequestTracking();
-    }
-  };
-
-  const handleQrSimulate = async () => {
-    if (!qrSessionId || isSubmitting) return;
-    beginRequestTracking();
-    try {
-      await authService.simulateQrScan(qrSessionId);
-      setSuccessMsg('Đã gửi lệnh mô phỏng quét QR...');
-    } catch (err) {
-      setErrorMsg(err?.response?.data?.message || 'Mô phỏng quét QR không khả dụng trên môi trường này.');
     } finally {
       endRequestTracking();
     }
@@ -652,7 +627,10 @@ export const AuthModal = () => {
         <div className="auth-modal-header">
           <div className="auth-modal-title-group">
             <h2 id="auth-modal-heading" className="auth-modal-title">
-              {subStep === 'forgot-request' || subStep === 'forgot-reset'
+              {subStep === 'forgot-request' ||
+              subStep === 'forgot-reset' ||
+              subStep === 'recovery-questions' ||
+              subStep === 'recovery-done'
                 ? 'Khôi phục mật khẩu'
                 : subStep === 'register-otp'
                 ? 'Kích hoạt tài khoản'
@@ -664,7 +642,7 @@ export const AuthModal = () => {
             </h2>
             <p className="auth-modal-subtitle">
               {subStep
-                ? 'Xác thực bảo mật 6 chữ số được lưu & kiểm tra trực tiếp trên máy chủ.'
+                ? 'Xác thực bảo mật & khôi phục tài khoản trực tiếp qua máy chủ MongoDB.'
                 : authMode === 'login'
                 ? 'Đăng nhập bằng Email hoặc Số điện thoại đã kích hoạt của bạn.'
                 : 'Đăng ký nhanh bằng Email hoặc Số điện thoại và xác thực OTP để bắt đầu.'}
@@ -720,7 +698,7 @@ export const AuthModal = () => {
           </div>
         )}
 
-        {/* ================= LUỒNG QUÊN MẬT KHẨU BƯỚC 1 ================= */}
+        {/* ================= QUÊN MẬT KHẨU BƯỚC 1 ================= */}
         {subStep === 'forgot-request' && (
           <form noValidate onSubmit={handleForgotPasswordRequest} className="auth-form">
             <div className="form-group">
@@ -738,8 +716,17 @@ export const AuthModal = () => {
 
             {renderColdStartNotice()}
 
-            <button type="submit" className="btn-primary auth-submit-btn" disabled={isSubmitting}>
-              {isSubmitting ? 'Đang gửi mã OTP...' : 'Gửi mã OTP đặt lại mật khẩu'}
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
+              {isSubmitting ? 'Đang gửi mã OTP...' : 'Nhận mã OTP qua Email / SĐT'}
+            </button>
+
+            <button
+              type="button"
+              className="auth-secondary-btn"
+              disabled={isSubmitting}
+              onClick={handleStartSmartRecovery}
+            >
+              🛡️ Mất quyền Email / Dùng Câu hỏi bảo mật hoặc Admin duyệt
             </button>
 
             <button
@@ -757,7 +744,133 @@ export const AuthModal = () => {
           </form>
         )}
 
-        {/* ================= LUỒNG QUÊN MẬT KHẨU BƯỚC 2 ================= */}
+        {/* ================= KHÔI PHỤC BẰNG CÂU HỎI BẢO MẬT / ADMIN ================= */}
+        {subStep === 'recovery-questions' && (
+          <form noValidate onSubmit={handleSubmitSmartRecovery} className="auth-form">
+            <div className="auth-otp-header-card">
+              <div className="auth-otp-badge">
+                {recoveryMeta.hasSecurityQuestions ? '🔐 CÂU HỎI BẢO MẬT' : '🛡️ YÊU CẦU ADMIN XÁC MINH'}
+              </div>
+              <h3 className="auth-otp-title">
+                {recoveryMeta.hasSecurityQuestions
+                  ? 'Trả lời câu hỏi bảo mật để tự duyệt nhanh'
+                  : 'Gửi yêu cầu khôi phục cho Quản trị viên'}
+              </h3>
+              <p className="auth-otp-desc">
+                {recoveryMeta.hasSecurityQuestions
+                  ? 'Khớp 100% đáp án sẽ tự động cấp mật khẩu tạm gửi ngay về Email gốc của bạn.'
+                  : 'Tài khoản này chưa cài câu hỏi bảo mật. Quản trị viên sẽ kiểm tra và gửi câu hỏi xác minh hoặc mật khẩu tạm.'}
+              </p>
+            </div>
+
+            {recoveryMeta.hasSecurityQuestions &&
+              recoveryMeta.questions.map((qText, idx) => (
+                <div className="form-group" key={idx}>
+                  <label htmlFor={`auth-sec-ans-${idx}`}>
+                    Câu {idx + 1}: {qText}
+                  </label>
+                  <input
+                    id={`auth-sec-ans-${idx}`}
+                    type="text"
+                    placeholder="Nhập câu trả lời của bạn (không phân biệt hoa/thường)"
+                    value={recoveryAnswers[idx] || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setRecoveryAnswers((prev) => prev.map((item, i) => (i === idx ? val : item)));
+                    }}
+                    disabled={isSubmitting}
+                  />
+                </div>
+              ))}
+
+            {!recoveryMeta.hasEmail && (
+              <div className="form-group">
+                <label htmlFor="auth-recovery-contact-email">Email liên hệ nhận phản hồi từ Admin</label>
+                <input
+                  id="auth-recovery-contact-email"
+                  type="email"
+                  placeholder="tenban@gmail.com"
+                  value={recoveryContactEmail}
+                  onChange={(e) => setRecoveryContactEmail(e.target.value)}
+                  disabled={isSubmitting}
+                />
+              </div>
+            )}
+
+            <div className="form-group">
+              <label htmlFor="auth-recovery-note">
+                {recoveryMeta.hasSecurityQuestions
+                  ? 'Ghi chú thêm cho Admin (phòng trường hợp không khớp)'
+                  : 'Thông tin xác minh / Lời nhắn gửi Quản trị viên'}
+              </label>
+              <textarea
+                id="auth-recovery-note"
+                rows={3}
+                maxLength={1000}
+                placeholder="Ví dụ: Ngày tạo tài khoản, tên hiển thị, bài viết gần nhất hoặc lý do mất mật khẩu..."
+                value={recoveryNote}
+                onChange={(e) => setRecoveryNote(e.target.value)}
+                disabled={isSubmitting}
+              />
+            </div>
+
+            {renderColdStartNotice()}
+
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
+              {isSubmitting
+                ? 'Đang kiểm tra & xử lý...'
+                : recoveryMeta.hasSecurityQuestions
+                ? 'Xác minh & Cấp lại mật khẩu'
+                : 'Gửi yêu cầu tới Quản trị viên'}
+            </button>
+
+            <button
+              type="button"
+              className="auth-back-btn"
+              disabled={isSubmitting}
+              onClick={() => {
+                setSubStep('forgot-request');
+                setErrorMsg('');
+              }}
+            >
+              ← Quay lại bước trước
+            </button>
+          </form>
+        )}
+
+        {/* ================= KẾT QUẢ KHÔI PHỤC THÔNG MINH ================= */}
+        {subStep === 'recovery-done' && recoveryResult && (
+          <div className="auth-form">
+            <div className="auth-otp-header-card">
+              <div className="auth-otp-badge">
+                {recoveryResult.outcome === 'auto_resolved' ? '✅ TỰ ĐỘNG PHÊ DUYỆT' : '⏳ CHỜ QUẢN TRỊ VIÊN'}
+              </div>
+              <h3 className="auth-otp-title">
+                {recoveryResult.outcome === 'auto_resolved'
+                  ? 'Đã gửi mật khẩu tạm tới Email!'
+                  : 'Đã tiếp nhận yêu cầu khôi phục'}
+              </h3>
+              <p className="auth-otp-desc">{recoveryResult.message}</p>
+            </div>
+
+            <button
+              type="button"
+              className="auth-submit-btn"
+              onClick={() => {
+                setSubStep(null);
+                setAuthMode('login');
+                setLoginMethod('password');
+                setPassword('');
+                setErrorMsg('');
+                setSuccessMsg('');
+              }}
+            >
+              Quay lại Đăng nhập
+            </button>
+          </div>
+        )}
+
+        {/* ================= QUÊN MẬT KHẨU BƯỚC 2 (OTP) ================= */}
         {subStep === 'forgot-reset' && (
           <form noValidate onSubmit={handleResetPasswordSubmit} className="auth-form">
             {renderOtpStepHeader(
@@ -819,7 +932,7 @@ export const AuthModal = () => {
 
             {renderColdStartNotice()}
 
-            <button type="submit" className="btn-primary auth-submit-btn" disabled={isSubmitting}>
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
               {isSubmitting ? 'Đang cập nhật mật khẩu...' : 'Xác nhận đặt lại mật khẩu'}
             </button>
 
@@ -873,7 +986,7 @@ export const AuthModal = () => {
 
             {renderColdStartNotice()}
 
-            <button type="submit" className="btn-primary auth-submit-btn" disabled={isSubmitting}>
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
               {isSubmitting ? 'Đang kích hoạt tài khoản...' : 'Xác nhận OTP & Kích hoạt'}
             </button>
 
@@ -902,7 +1015,7 @@ export const AuthModal = () => {
           </form>
         )}
 
-        {/* ================= ĐĂNG NHẬP OTP BƯỚC 2: NHẬP MÃ OTP ================= */}
+        {/* ================= ĐĂNG NHẬP OTP BƯỚC 2 ================= */}
         {subStep === 'login-otp-verify' && (
           <form noValidate onSubmit={handleVerifyLoginOtp} className="auth-form">
             {renderOtpStepHeader(
@@ -928,7 +1041,7 @@ export const AuthModal = () => {
 
             {renderColdStartNotice()}
 
-            <button type="submit" className="btn-primary auth-submit-btn" disabled={isSubmitting}>
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
               {isSubmitting ? 'Đang xác thực...' : 'Xác nhận & Đăng nhập'}
             </button>
 
@@ -957,7 +1070,7 @@ export const AuthModal = () => {
           </form>
         )}
 
-        {/* ================= MÀN HÌNH CHÍNH: ĐĂNG NHẬP ================= */}
+        {/* ================= MÀN HÌNH CHÍNH: ĐĂNG NHẬP (CHỈ 2 TAB: MẬT KHẨU | MÃ OTP) ================= */}
         {!isInSubFlow && authMode === 'login' && (
           <>
             <div className="auth-method-tabs" role="tablist" aria-label="Phương thức đăng nhập">
@@ -978,15 +1091,6 @@ export const AuthModal = () => {
                 onClick={() => switchLoginMethod('otp')}
               >
                 Mã OTP
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={loginMethod === 'qr'}
-                className={`auth-method-pill ${loginMethod === 'qr' ? 'active' : ''}`}
-                onClick={() => switchLoginMethod('qr')}
-              >
-                Quét QR
               </button>
             </div>
 
@@ -1045,7 +1149,7 @@ export const AuthModal = () => {
 
                 {renderColdStartNotice()}
 
-                <button type="submit" className="btn-primary auth-submit-btn" disabled={isSubmitting}>
+                <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
                   {isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
                 </button>
               </form>
@@ -1072,56 +1176,10 @@ export const AuthModal = () => {
 
                 {renderColdStartNotice()}
 
-                <button type="submit" className="btn-primary auth-submit-btn" disabled={isSubmitting}>
+                <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
                   {isSubmitting ? 'Đang gửi mã OTP...' : 'Gửi mã OTP đăng nhập'}
                 </button>
               </form>
-            )}
-
-            {/* Tab 3: Đăng nhập bằng QR */}
-            {loginMethod === 'qr' && (
-              <div className="auth-qr-panel">
-                {qrError ? (
-                  <div className="alert-message error">
-                    <span>⚠️ {qrError}</span>
-                  </div>
-                ) : null}
-
-                {qrStatus === 'loading' ? (
-                  <p className="auth-qr-status-text">Đang tạo mã QR bảo mật...</p>
-                ) : qrStatus === 'expired' ? (
-                  <div className="auth-qr-expired">
-                    <p>Mã QR đã hết hiệu lực.</p>
-                    <button type="button" className="btn-primary auth-submit-btn" onClick={startQrSession}>
-                      Tạo mã QR mới
-                    </button>
-                  </div>
-                ) : qrPayload ? (
-                  <>
-                    <div className="auth-qr-frame">
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=4&data=${encodeURIComponent(qrPayload)}`}
-                        alt="Mã QR đăng nhập"
-                        width={180}
-                        height={180}
-                      />
-                    </div>
-                    <p className="auth-qr-status-text">
-                      Dùng thiết bị đã đăng nhập để quét mã ({qrCountdown}s)
-                    </p>
-                    {import.meta.env.DEV && (
-                      <button
-                        type="button"
-                        className="auth-link-btn"
-                        disabled={isSubmitting}
-                        onClick={handleQrSimulate}
-                      >
-                        [Dev] Mô phỏng quét QR
-                      </button>
-                    )}
-                  </>
-                ) : null}
-              </div>
             )}
           </>
         )}
@@ -1217,14 +1275,14 @@ export const AuthModal = () => {
 
             {renderColdStartNotice()}
 
-            <button type="submit" className="btn-primary auth-submit-btn" disabled={isSubmitting}>
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
               {isSubmitting ? 'Đang gửi mã OTP kích hoạt...' : 'Đăng ký & Nhận mã OTP'}
             </button>
           </form>
         )}
 
         {/* ================= GOOGLE LOGIN FOOTER ================= */}
-        {!isInSubFlow && loginMethod !== 'qr' && (
+        {!isInSubFlow && (
           <div className="auth-google-section">
             <div className="auth-divider">
               <span>Hoặc tiếp tục với</span>

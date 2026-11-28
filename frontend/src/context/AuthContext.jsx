@@ -337,6 +337,26 @@ export const AuthProvider = ({ children }) => {
 
   const resetPassword = async (payload) => authService.resetPassword(payload);
 
+  const recoveryLookup = async (identifierInput) => authService.recoveryLookup(identifierInput);
+
+  const submitRecoveryRequest = async (payload) => authService.submitRecoveryRequest(payload);
+
+  const updateSecurityQuestions = async (questions) => {
+    const res = await authService.updateSecurityQuestions(questions);
+    if (res?.data) {
+      applyAuthenticatedSession(res.data);
+    }
+    return res;
+  };
+
+  const changePassword = async (payload) => {
+    const res = await authService.changePassword(payload);
+    if (res?.data?.token) {
+      applyAuthenticatedSession(res.data);
+    }
+    return res;
+  };
+
   const socialLogin = async (socialData) => {
     const res = await authService.socialLogin(socialData);
     const data = res?.data;
@@ -434,6 +454,10 @@ export const AuthProvider = ({ children }) => {
         verifyLoginOtp,
         forgotPassword,
         resetPassword,
+        recoveryLookup,
+        submitRecoveryRequest,
+        updateSecurityQuestions,
+        changePassword,
         socialLogin,
         loginWithGoogle,
         logout,

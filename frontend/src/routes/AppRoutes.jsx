@@ -13,6 +13,7 @@ const WellnessPage = lazy(() => import('../pages/WellnessPage').then((m) => ({ d
 const UserProfilePage = lazy(() => import('../pages/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 const AdminSecurityConsolePage = lazy(() => import('../pages/AdminSecurityConsolePage').then((m) => ({ default: m.AdminSecurityConsolePage })));
+const RecoveryVerifyPage = lazy(() => import('../pages/RecoveryVerifyPage').then((m) => ({ default: m.RecoveryVerifyPage })));
 
 // Chờ hoàn tất khôi phục phiên đăng nhập trước khi kiểm tra quyền Admin để tránh đá ngược về Trang Chủ khi F5
 const AdminProtectedRoute = ({ children }) => {
@@ -39,6 +40,7 @@ export const AppRoutes = () => {
           }
         />
         <Route path="/admin-portal" element={<AdminSecurityConsolePage />} />
+        <Route path="/recovery-verify/:token" element={<RecoveryVerifyPage />} />
         <Route path="/" element={<MainLayout />}>
           <Route index element={<HomePage />} />
           <Route path="wellness" element={<WellnessPage />} />
