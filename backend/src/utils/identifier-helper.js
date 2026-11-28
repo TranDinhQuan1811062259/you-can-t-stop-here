@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 
 export const USER_SAFE_PROJECTION =
-  '-password -rawPassword -otp -otpCode -otpHash -otpExpires -otpAttempts -otpLastSentAt -otpPurpose -otpTargetEmail -resetPasswordToken -securityQuestions.answerHash';
+  '-password -rawPassword -otp -otpCode -otpHash -otpExpires -otpAttempts -otpLastSentAt -otpPurpose -otpTargetEmail -resetPasswordToken -pinHash -pinFailedAttempts -pinLockedUntil -securityQuestions.answerHash';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VN_PHONE_REGEX = /^0[1-9]\d{8}$/;
@@ -117,7 +117,7 @@ export const verifyOtpHash = (otpCode, target, purpose, storedHash) => {
 /**
  * Projects a Mongoose User document (or plain object) to safe public/session fields only.
  */
-export const sanitizeUserForResponse = (userDoc) => {
+export const sanitizeUserForResponse = (userDoc, overrides = {}) => {
   if (!userDoc) return null;
   const u = typeof userDoc.toObject === 'function' ? userDoc.toObject() : userDoc;
   const safeAvatar =
@@ -139,6 +139,8 @@ export const sanitizeUserForResponse = (userDoc) => {
     role: ['user', 'moderator', 'admin'].includes(u.role) ? u.role : 'user',
     status: u.status === 'banned' ? 'banned' : 'active',
     isVerified: Boolean(u.isVerified),
+    hasPin: overrides.hasPin !== undefined ? Boolean(overrides.hasPin) : Boolean(u.pinHash),
+    twoFactorEnabled: Boolean(u.twoFactorEnabled),
     mustChangePassword: Boolean(u.mustChangePassword),
     securityQuestions: safeSecurityQuestions,
     hasSecurityQuestions: safeSecurityQuestions.length > 0,

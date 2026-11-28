@@ -202,9 +202,9 @@ const verifyUserStoredOtp = async ({ user, otpCode, expectedPurpose }) => {
   return { ok: true };
 };
 
-const issueAuthSessionPayload = async (user) => {
+const issueAuthSessionPayload = async (user, overrides = {}) => {
   const tokenVersion = user.tokenVersion !== undefined ? user.tokenVersion : 0;
-  const safeUser = sanitizeUserForResponse(user);
+  const safeUser = sanitizeUserForResponse(user, overrides);
   const token = await signAccessToken({
     id: user._id,
     role: safeUser.role,
@@ -223,6 +223,95 @@ const issueAuthSessionPayload = async (user) => {
     token,
     refreshToken,
   };
+};
+
+const completeFirstFactorAuth = async ({ res, user }) => {
+  if (!user.twoFactorEnabled) {
+    const sessionPayload = await issueAuthSessionPayload(user);
+    return sendSuccess(res, {
+      message: 'Đăng nhập thành công!',
+      data: sessionPayload,
+    });
+  }
+
+  if (!user.email) {
+    return sendError(res, {
+      message: 'Tài khoản đang bật Bảo mật 2 lớp nhưng chưa có Email liên kết để nhận mã OTP.',
+      status: 400,
+    });
+  }
+
+  const masked = maskEmail(user.email);
+  const cooldownLeft = getCooldownRemainingSeconds(user.otpLastSentAt);
+  const isOtpStillFresh =
+    Boolean(user.otpHash) &&
+    user.otpPurpose === 'login_2fa' &&
+    Boolean(user.otpExpires) &&
+    Date.now() < new Date(user.otpExpires).getTime();
+
+  if (isOtpStillFresh && cooldownLeft > 0) {
+    return sendSuccess(res, {
+      message: `Mã OTP 2 lớp đã được gửi trước đó tới ${masked}. Vui lòng kiểm tra hộp thư hoặc đợi ${cooldownLeft}s để gửi lại.`,
+      data: {
+        require2FA: true,
+        purpose: 'login_2fa',
+        maskedEmail: masked,
+        identifier: user.phone || user.email,
+        expiresInSeconds: Math.max(
+          1,
+          Math.ceil((new Date(user.otpExpires).getTime() - Date.now()) / 1000)
+        ),
+        resendCooldownSeconds: cooldownLeft,
+      },
+    });
+  }
+
+  if (cooldownLeft > 0) {
+    return sendError(res, {
+      message: `Vui lòng đợi ${cooldownLeft} giây trước khi yêu cầu mã OTP 2FA mới.`,
+      status: 429,
+      code: 'OTP_COOLDOWN',
+      errors: { retryAfterSeconds: cooldownLeft },
+    });
+  }
+
+  const otpCode = generateOtp();
+  user.otpHash = hashOtpCode(otpCode, String(user._id), 'login_2fa');
+  user.otpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+  user.otpAttempts = 0;
+  user.otpLastSentAt = new Date();
+  user.otpPurpose = 'login_2fa';
+  user.otpTargetEmail = user.email;
+  await user.save();
+
+  const dispatchRes = await dispatchOtpForPurpose({
+    channel: 'email',
+    targetEmail: user.email,
+    targetPhone: '',
+    otpCode,
+    purpose: 'login_2fa',
+  });
+
+  if (!dispatchRes.ok) {
+    user.otpLastSentAt = undefined;
+    await user.save().catch(() => {});
+    return sendError(res, {
+      message: dispatchRes.reason || 'Không thể gửi mã OTP bảo mật 2 lớp qua Email lúc này.',
+      status: 503,
+    });
+  }
+
+  return sendSuccess(res, {
+    message: `Bảo mật 2 lớp đang bật. Đã gửi mã OTP 6 số đến Email (${masked}).`,
+    data: {
+      require2FA: true,
+      purpose: 'login_2fa',
+      maskedEmail: masked,
+      identifier: user.phone || user.email,
+      expiresInSeconds: 300,
+      resendCooldownSeconds: 60,
+    },
+  });
 };
 
 /**
@@ -549,7 +638,7 @@ export const resendOtp = async (req, res) => {
       req.body?.identifier || req.body?.email || req.body?.phone || req.body?.target || ''
     ).trim();
     const rawPurpose = String(req.body?.purpose || 'register').trim().toLowerCase();
-    const allowedPurposes = ['register', 'login', 'reset_password'];
+    const allowedPurposes = ['register', 'login', 'login_2fa', 'reset_password'];
     const purpose = allowedPurposes.includes(rawPurpose) ? rawPurpose : 'register';
 
     if (!rawIdentifier) {
@@ -590,7 +679,7 @@ export const resendOtp = async (req, res) => {
       });
     }
 
-    if ((purpose === 'login' || purpose === 'reset_password') && !user.isVerified) {
+    if ((purpose === 'login' || purpose === 'login_2fa' || purpose === 'reset_password') && !user.isVerified) {
       return sendError(res, {
         message: 'Tài khoản chưa được kích hoạt OTP đăng ký. Vui lòng hoàn tất bước kích hoạt tài khoản trước.',
         status: 403,
@@ -617,7 +706,11 @@ export const resendOtp = async (req, res) => {
     const deliveryEmail = user.email || (purpose === 'register' ? user.otpTargetEmail : '');
     const deliveryPhone = user.phone || '';
     const preferredChannel =
-      parsed.type === 'phone' && deliveryPhone && smsReady ? 'sms' : 'email';
+      purpose === 'login_2fa'
+        ? 'email'
+        : parsed.type === 'phone' && deliveryPhone && smsReady
+        ? 'sms'
+        : 'email';
 
     if (preferredChannel === 'email' && !deliveryEmail) {
       return sendError(res, {
@@ -781,11 +874,7 @@ export const login = async (req, res) => {
       });
     }
 
-    const sessionPayload = await issueAuthSessionPayload(user);
-    return sendSuccess(res, {
-      message: 'Đăng nhập thành công!',
-      data: sessionPayload,
-    });
+    return completeFirstFactorAuth({ res, user });
   } catch (error) {
     return sendError(res, {
       message: error.message || 'Lỗi máy chủ khi đăng nhập.',
@@ -1437,9 +1526,17 @@ export const getMe = async (req, res) => {
   if (!req.user) {
     return sendError(res, { message: 'Không tìm thấy thông tin người dùng.', status: 401 });
   }
+  let hasPin = Boolean(req.user.pinHash);
+  if (!hasPin && req.user._id && isDbConnected) {
+    const pinDocExists = await User.exists({
+      _id: req.user._id,
+      pinHash: { $nin: [null, ''] },
+    }).catch(() => null);
+    hasPin = Boolean(pinDocExists);
+  }
   return sendSuccess(res, {
     message: 'Lấy thông tin tài khoản thành công',
-    data: sanitizeUserForResponse(req.user),
+    data: sanitizeUserForResponse(req.user, { hasPin }),
   });
 };
 
@@ -2249,7 +2346,11 @@ export const refreshToken = async (req, res) => {
 
     revokeToken(tokenInput);
 
-    const sessionPayload = await issueAuthSessionPayload(user);
+    const pinDocExists = await User.exists({
+      _id: user._id,
+      pinHash: { $nin: [null, ''] },
+    }).catch(() => null);
+    const sessionPayload = await issueAuthSessionPayload(user, { hasPin: Boolean(pinDocExists) });
     const { token: newAccessToken, refreshToken: newRefreshToken, ...safeUser } = sessionPayload;
 
     return sendSuccess(res, {
@@ -3028,6 +3129,371 @@ export const submitRecoveryVerifyAnswers = async (req, res) => {
   } catch (error) {
     return sendError(res, {
       message: error.message || 'Lỗi khi gửi câu trả lời xác minh.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 25. Cài đặt hoặc đổi Mã PIN 6 số nhanh (Quick PIN) cho user đã đăng nhập
+ * PUT /api/auth/pin
+ */
+export const setQuickPin = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const userId = req.user?._id;
+    const currentPassword = String(req.body?.currentPassword || '');
+    const cleanPin = String(req.body?.pin || '').trim();
+
+    if (!userId || !String(userId).match(/^[0-9a-fA-F]{24}$/)) {
+      return sendError(res, { message: 'Phiên đăng nhập không hợp lệ.', status: 401 });
+    }
+
+    if (!currentPassword) {
+      return sendError(res, {
+        message: 'Vui lòng nhập Mật khẩu hiện tại để xác nhận chủ tài khoản.',
+        status: 400,
+      });
+    }
+
+    if (!/^\d{6}$/.test(cleanPin)) {
+      return sendError(res, {
+        message: 'Mã PIN phải gồm đúng 6 chữ số (0-9).',
+        status: 400,
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user || !user.password) {
+      return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
+    }
+
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      return sendError(res, {
+        message: 'Mật khẩu hiện tại không chính xác.',
+        status: 400,
+      });
+    }
+
+    user.pinHash = await hashPassword(cleanPin);
+    user.pinFailedAttempts = 0;
+    user.pinLockedUntil = null;
+    await user.save();
+
+    return sendSuccess(res, {
+      message: 'Thiết lập Mã PIN 6 số đăng nhập nhanh thành công!',
+      data: sanitizeUserForResponse(user),
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi khi thiết lập Mã PIN.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 26. Bật / Tắt Bảo mật 2 lớp tùy chọn (Email OTP) cho user đã đăng nhập
+ * PUT /api/auth/2fa
+ */
+export const toggleTwoFactor = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const userId = req.user?._id;
+    const enabled = req.body?.enabled;
+    const currentPassword = String(req.body?.currentPassword || '');
+
+    if (!userId || !String(userId).match(/^[0-9a-fA-F]{24}$/)) {
+      return sendError(res, { message: 'Phiên đăng nhập không hợp lệ.', status: 401 });
+    }
+
+    if (typeof enabled !== 'boolean') {
+      return sendError(res, {
+        message: 'Tham số enabled phải là true hoặc false.',
+        status: 400,
+      });
+    }
+
+    if (!currentPassword) {
+      return sendError(res, {
+        message: 'Vui lòng nhập Mật khẩu hiện tại để xác nhận thay đổi bảo mật 2 lớp.',
+        status: 400,
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user || !user.password) {
+      return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
+    }
+
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      return sendError(res, {
+        message: 'Mật khẩu hiện tại không chính xác.',
+        status: 400,
+      });
+    }
+
+    if (enabled && !user.email) {
+      return sendError(res, {
+        message: 'Tài khoản chưa có Email liên kết để nhận mã OTP 2FA. Vui lòng cập nhật Email trong Hồ sơ trước.',
+        status: 400,
+      });
+    }
+
+    user.twoFactorEnabled = enabled;
+    if (!enabled && user.otpPurpose === 'login_2fa') {
+      clearUserOtpFields(user);
+    }
+    await user.save();
+
+    const telemetry = extractTelemetry(req);
+    await AdminAuditLog.create({
+      action: enabled ? 'USER_2FA_ENABLED' : 'USER_2FA_DISABLED',
+      email: user.email || user.phone || '',
+      ip: telemetry.ip,
+      location: telemetry.location,
+      userAgent: telemetry.userAgent,
+      timeVn: telemetry.timeVn,
+      details: {
+        userId: String(user._id),
+        twoFactorEnabled: enabled,
+      },
+    }).catch(() => {});
+
+    return sendSuccess(res, {
+      message: enabled
+        ? 'Đã bật Bảo mật 2 lớp (Email OTP) thành công!'
+        : 'Đã tắt Bảo mật 2 lớp cho tài khoản.',
+      data: sanitizeUserForResponse(user),
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi khi cập nhật cài đặt Bảo mật 2 lớp.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 27. Đăng nhập Lớp 1 bằng Mã PIN 6 số (chống dò mã 5 lần khóa 15 phút + nhánh 2FA)
+ * POST /api/auth/login-pin
+ */
+export const loginWithPin = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const rawIdentifier = String(
+      req.body?.identifier || req.body?.email || req.body?.phone || ''
+    ).trim();
+    const cleanPin = String(req.body?.pin || '').trim();
+
+    if (!rawIdentifier || !cleanPin) {
+      return sendError(res, {
+        message: 'Vui lòng nhập đầy đủ Email/Số điện thoại và Mã PIN 6 số.',
+        status: 400,
+      });
+    }
+
+    if (!/^\d{6}$/.test(cleanPin)) {
+      return sendError(res, {
+        message: 'Mã PIN phải gồm đúng 6 chữ số.',
+        status: 400,
+      });
+    }
+
+    const parsed = parseAuthIdentifier(rawIdentifier);
+    if (!parsed.valid) {
+      return sendError(res, {
+        message: 'Email/Số điện thoại hoặc Mã PIN không chính xác.',
+        status: 401,
+      });
+    }
+
+    const user = await findUserByAuthIdentifier(parsed);
+    if (!user) {
+      return sendError(res, {
+        message: 'Email/Số điện thoại hoặc Mã PIN không chính xác.',
+        status: 401,
+      });
+    }
+
+    if (user.status === 'banned') {
+      return sendError(res, {
+        message: 'Tài khoản của bạn đã bị khóa bởi Quản trị viên. Vui lòng liên hệ bộ phận hỗ trợ.',
+        status: 403,
+        code: 'ACCOUNT_BANNED',
+      });
+    }
+
+    if (user.isVerified === false) {
+      return sendError(res, {
+        message: 'Tài khoản chưa được kích hoạt OTP. Vui lòng hoàn tất xác thực tài khoản trước.',
+        status: 403,
+        code: 'ACCOUNT_UNVERIFIED',
+        errors: {
+          requireVerification: true,
+          purpose: 'register',
+          identifier: user.phone || user.email,
+        },
+      });
+    }
+
+    if (!user.pinHash) {
+      return sendError(res, {
+        message: 'Tài khoản chưa thiết lập Mã PIN, vui lòng đăng nhập bằng Mật khẩu.',
+        status: 400,
+        code: 'PIN_NOT_CONFIGURED',
+      });
+    }
+
+    const now = Date.now();
+    if (user.pinLockedUntil && now < new Date(user.pinLockedUntil).getTime()) {
+      const remainingMs = new Date(user.pinLockedUntil).getTime() - now;
+      const waitMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+      return sendError(res, {
+        message: `Đăng nhập bằng PIN đang tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau ${waitMinutes} phút hoặc dùng Mật khẩu!`,
+        status: 429,
+        code: 'PIN_LOCKED',
+        errors: { retryAfterMinutes: waitMinutes },
+      });
+    }
+
+    const isPinMatch = await comparePassword(cleanPin, user.pinHash);
+    if (!isPinMatch) {
+      const nextFails = (user.pinFailedAttempts || 0) + 1;
+      user.pinFailedAttempts = nextFails;
+
+      if (nextFails >= 5) {
+        user.pinLockedUntil = new Date(now + 15 * 60 * 1000);
+        await user.save();
+
+        const telemetry = extractTelemetry(req);
+        await AdminAuditLog.create({
+          action: 'PIN_LOCKED',
+          email: user.email || user.phone || parsed.value,
+          ip: telemetry.ip,
+          location: telemetry.location,
+          userAgent: telemetry.userAgent,
+          timeVn: telemetry.timeVn,
+          details: {
+            userId: String(user._id),
+            identifier: parsed.value,
+            lockedMinutes: 15,
+          },
+        }).catch(() => {});
+
+        return sendError(res, {
+          message: 'Bạn đã nhập sai Mã PIN 5 lần liên tiếp. Tính năng PIN đã bị tạm khóa trong 15 phút để bảo vệ tài khoản.',
+          status: 429,
+          code: 'PIN_LOCKED',
+          errors: { remainingAttempts: 0, retryAfterMinutes: 15 },
+        });
+      }
+
+      await user.save();
+      const remaining = 5 - nextFails;
+      return sendError(res, {
+        message: `Mã PIN không chính xác. Bạn còn ${remaining} lần thử trước khi bị khóa 15 phút.`,
+        status: 401,
+        errors: { remainingAttempts: remaining },
+      });
+    }
+
+    if (user.pinFailedAttempts > 0 || user.pinLockedUntil) {
+      user.pinFailedAttempts = 0;
+      user.pinLockedUntil = null;
+      await user.save();
+    }
+
+    return completeFirstFactorAuth({ res, user });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi máy chủ khi đăng nhập bằng Mã PIN.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 28. Xác thực OTP Lớp 2 (2FA) -> xóa OTP chống replay & cấp JWT
+ * POST /api/auth/verify-2fa
+ */
+export const verifyTwoFactorOtp = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const rawIdentifier = String(
+      req.body?.identifier || req.body?.email || req.body?.phone || req.body?.target || ''
+    ).trim();
+    const rawOtp = String(req.body?.otp || '').trim();
+
+    if (!rawIdentifier || !rawOtp) {
+      return sendError(res, {
+        message: 'Vui lòng nhập đầy đủ thông tin tài khoản và mã OTP 6 số.',
+        status: 400,
+      });
+    }
+
+    const parsed = parseAuthIdentifier(rawIdentifier);
+    if (!parsed.valid) {
+      return sendError(res, {
+        message: 'Email hoặc Số điện thoại không đúng định dạng.',
+        status: 400,
+      });
+    }
+
+    const user = await findUserByAuthIdentifier(parsed);
+    if (!user) {
+      return sendError(res, {
+        message: 'Phiên xác thực 2FA không hợp lệ hoặc tài khoản không tồn tại.',
+        status: 400,
+      });
+    }
+
+    if (user.status === 'banned') {
+      return sendError(res, {
+        message: 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
+        status: 403,
+        code: 'ACCOUNT_BANNED',
+      });
+    }
+
+    if (user.isVerified === false) {
+      return sendError(res, {
+        message: 'Tài khoản chưa được kích hoạt OTP đăng ký.',
+        status: 403,
+        code: 'ACCOUNT_UNVERIFIED',
+      });
+    }
+
+    const check = await verifyUserStoredOtp({
+      user,
+      otpCode: rawOtp,
+      expectedPurpose: 'login_2fa',
+    });
+    if (!check.ok) {
+      return sendError(res, {
+        message: check.message,
+        status: check.status,
+        errors: check.errors || null,
+      });
+    }
+
+    clearUserOtpFields(user);
+    await user.save();
+
+    const sessionPayload = await issueAuthSessionPayload(user);
+    return sendSuccess(res, {
+      message: 'Xác thực Bảo mật 2 lớp (2FA) và đăng nhập thành công!',
+      data: sessionPayload,
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi xác thực Bảo mật 2 lớp (2FA).',
       status: 500,
     });
   }

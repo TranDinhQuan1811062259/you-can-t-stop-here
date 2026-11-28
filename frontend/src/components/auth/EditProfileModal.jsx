@@ -85,6 +85,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     user,
     updateUserProfile,
     updateSecurityQuestions,
+    setQuickPin,
+    toggleTwoFactor,
     applyAuthenticatedSession,
     profileModalTab,
     logout,
@@ -165,6 +167,22 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
   const [savingSecurityQuestions, setSavingSecurityQuestions] = useState(false);
   const [secQError, setSecQError] = useState('');
   const [secQSuccess, setSecQSuccess] = useState('');
+
+  // Quick PIN 6 số & Optional 2FA states
+  const [showQuickPinBox, setShowQuickPinBox] = useState(false);
+  const [pinCurrentPassword, setPinCurrentPassword] = useState('');
+  const [newPinValue, setNewPinValue] = useState('');
+  const [confirmPinValue, setConfirmPinValue] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+  const [pinErrorMsg, setPinErrorMsg] = useState('');
+  const [pinSuccessMsg, setPinSuccessMsg] = useState('');
+
+  const [showTwoFactorConfirm, setShowTwoFactorConfirm] = useState(false);
+  const [twoFactorTargetEnabled, setTwoFactorTargetEnabled] = useState(false);
+  const [twoFactorPassword, setTwoFactorPassword] = useState('');
+  const [savingTwoFactor, setSavingTwoFactor] = useState(false);
+  const [twoFactorErrorMsg, setTwoFactorErrorMsg] = useState('');
+  const [twoFactorSuccessMsg, setTwoFactorSuccessMsg] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
   const [detectingMusic, setDetectingMusic] = useState(false);
@@ -252,6 +270,16 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
       setSecUseSecondQuestion(existingSec.length >= 2);
       setSecQError('');
       setSecQSuccess('');
+      setShowQuickPinBox(false);
+      setPinCurrentPassword('');
+      setNewPinValue('');
+      setConfirmPinValue('');
+      setPinErrorMsg('');
+      setPinSuccessMsg('');
+      setShowTwoFactorConfirm(false);
+      setTwoFactorPassword('');
+      setTwoFactorErrorMsg('');
+      setTwoFactorSuccessMsg('');
       setErrorMsg('');
       setSuccessMsg('');
       setPreviewPlayingId(null);
@@ -577,6 +605,97 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
       );
     } finally {
       setSavingSecurityQuestions(false);
+    }
+  };
+
+  const handleSaveQuickPin = async () => {
+    if (savingPin) return;
+    setPinErrorMsg('');
+    setPinSuccessMsg('');
+
+    const cleanPin = newPinValue.trim();
+    const cleanConfirm = confirmPinValue.trim();
+
+    if (!pinCurrentPassword) {
+      setPinErrorMsg('Vui lòng nhập Mật khẩu hiện tại để xác nhận.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanPin)) {
+      setPinErrorMsg('Mã PIN phải gồm đúng 6 chữ số (0-9).');
+      return;
+    }
+    if (cleanPin !== cleanConfirm) {
+      setPinErrorMsg('Xác nhận Mã PIN 6 số chưa khớp.');
+      return;
+    }
+
+    if (playClickSound) playClickSound();
+    setSavingPin(true);
+    try {
+      const res = await setQuickPin({
+        currentPassword: pinCurrentPassword,
+        pin: cleanPin,
+      });
+      setPinSuccessMsg(res?.message || 'Đã lưu Mã PIN 6 số đăng nhập nhanh thành công!');
+      setPinCurrentPassword('');
+      setNewPinValue('');
+      setConfirmPinValue('');
+    } catch (err) {
+      setPinErrorMsg(
+        err?.response?.data?.message || err?.message || 'Không thể lưu Mã PIN lúc này.'
+      );
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  const handleStartToggleTwoFactor = () => {
+    if (savingTwoFactor) return;
+    if (playClickSound) playClickSound();
+    setTwoFactorErrorMsg('');
+    setTwoFactorSuccessMsg('');
+
+    const nextEnabled = !user?.twoFactorEnabled;
+    if (nextEnabled && !user?.email) {
+      setTwoFactorErrorMsg('Tài khoản cần có địa chỉ Email liên kết ở mục trên trước khi bật Bảo mật 2 lớp (Email OTP).');
+      return;
+    }
+    setTwoFactorTargetEnabled(nextEnabled);
+    setTwoFactorPassword('');
+    setShowTwoFactorConfirm((prev) => !prev || twoFactorTargetEnabled !== nextEnabled);
+  };
+
+  const handleConfirmToggleTwoFactor = async () => {
+    if (savingTwoFactor) return;
+    setTwoFactorErrorMsg('');
+    setTwoFactorSuccessMsg('');
+
+    if (!twoFactorPassword) {
+      setTwoFactorErrorMsg('Vui lòng nhập Mật khẩu hiện tại để xác nhận.');
+      return;
+    }
+
+    if (playClickSound) playClickSound();
+    setSavingTwoFactor(true);
+    try {
+      const res = await toggleTwoFactor({
+        enabled: twoFactorTargetEnabled,
+        currentPassword: twoFactorPassword,
+      });
+      setTwoFactorSuccessMsg(
+        res?.message ||
+          (twoFactorTargetEnabled
+            ? 'Đã bật Bảo mật 2 lớp (Email OTP) thành công!'
+            : 'Đã tắt Bảo mật 2 lớp cho tài khoản.')
+      );
+      setTwoFactorPassword('');
+      setShowTwoFactorConfirm(false);
+    } catch (err) {
+      setTwoFactorErrorMsg(
+        err?.response?.data?.message || err?.message || 'Không thể cập nhật Bảo mật 2 lớp lúc này.'
+      );
+    } finally {
+      setSavingTwoFactor(false);
     }
   };
 
@@ -1202,6 +1321,249 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                     </button>
                   </div>
                 )}
+              </div>
+
+              {/* ========================================================
+                  BẢO MẬT ĐĂNG NHẬP: MÃ PIN 6 SỐ & BẢO MẬT 2 LỚP (2FA EMAIL OTP)
+                 ======================================================== */}
+              <div
+                style={{
+                  marginTop: '14px',
+                  marginBottom: '16px',
+                  padding: '14px',
+                  borderRadius: '10px',
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span>🔐</span>
+                  <span>Bảo mật đăng nhập (Mã PIN nhanh &amp; 2FA Email OTP)</span>
+                </div>
+
+                {/* 1. Mã PIN 6 số tự đặt */}
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowQuickPinBox((prev) => !prev);
+                        setPinErrorMsg('');
+                        setPinSuccessMsg('');
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: showQuickPinBox ? '1.5px solid #0d9488' : '1px solid #cbd5e1',
+                        background: showQuickPinBox ? '#f0fdfa' : '#ffffff',
+                        color: showQuickPinBox ? '#0f766e' : '#1e293b',
+                        fontSize: '0.86rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>
+                        {showQuickPinBox
+                          ? '✕ Đóng cài đặt PIN'
+                          : user?.hasPin
+                          ? '🔢 Đổi Mã PIN 6 số'
+                          : '🔢 Thiết lập Mã PIN 6 số'}
+                      </span>
+                    </button>
+
+                    <span
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        background: user?.hasPin ? '#ecfdf5' : '#f1f5f9',
+                        color: user?.hasPin ? '#047857' : '#475569',
+                        border: user?.hasPin ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                      }}
+                    >
+                      {user?.hasPin ? '✓ Đã cài Mã PIN 6 số' : 'Chưa cài Mã PIN'}
+                    </span>
+                  </div>
+
+                  {pinErrorMsg && (
+                    <div className="alert-message error" role="alert" style={{ marginTop: '10px', marginBottom: 0 }}>
+                      <span>⚠️ {pinErrorMsg}</span>
+                    </div>
+                  )}
+                  {pinSuccessMsg && (
+                    <div className="alert-message success" role="status" style={{ marginTop: '10px', marginBottom: 0 }}>
+                      <span>✓ {pinSuccessMsg}</span>
+                    </div>
+                  )}
+
+                  {showQuickPinBox && (
+                    <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #e2e8f0' }}>
+                      <div className="form-group">
+                        <label>Mật khẩu hiện tại (xác nhận chính chủ)</label>
+                        <input
+                          type="password"
+                          placeholder="Nhập mật khẩu tài khoản hiện tại"
+                          value={pinCurrentPassword}
+                          onChange={(e) => setPinCurrentPassword(e.target.value)}
+                          disabled={savingPin}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label>Mã PIN 6 số mới</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={6}
+                          placeholder="Nhập 6 chữ số (0-9)"
+                          value={newPinValue}
+                          onChange={(e) => setNewPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          disabled={savingPin}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label>Xác nhận Mã PIN 6 số</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={6}
+                          placeholder="Nhập lại 6 chữ số PIN"
+                          value={confirmPinValue}
+                          onChange={(e) => setConfirmPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          disabled={savingPin}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="auth-submit-btn"
+                        disabled={savingPin}
+                        onClick={handleSaveQuickPin}
+                        style={{ marginTop: '8px' }}
+                      >
+                        {savingPin ? 'Đang mã hóa & lưu PIN...' : 'Lưu Mã PIN 6 số'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Bảo mật 2 lớp (Optional 2FA qua Email OTP) */}
+                <div style={{ paddingTop: '12px', borderTop: '1px dashed #cbd5e1' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                    <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>Bảo mật 2 lớp (Email OTP)</span>
+                        <span
+                          style={{
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            background: user?.twoFactorEnabled ? '#ecfdf5' : '#f1f5f9',
+                            color: user?.twoFactorEnabled ? '#047857' : '#475569',
+                            border: user?.twoFactorEnabled ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                          }}
+                        >
+                          {user?.twoFactorEnabled ? 'Đang BẬT' : 'Đang TẮT'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '3px', lineHeight: 1.45 }}>
+                        {user?.email
+                          ? `Khi bật, sau khi nhập Mật khẩu hoặc Mã PIN sẽ yêu cầu thêm mã OTP gửi về Email (${user.email}).`
+                          : '⚠️ Cần liên kết địa chỉ Email ở phần trên để nhận mã OTP 2FA.'}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(user?.twoFactorEnabled)}
+                      disabled={savingTwoFactor}
+                      onClick={handleStartToggleTwoFactor}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '999px',
+                        border: user?.twoFactorEnabled ? '1.5px solid #dc2626' : '1.5px solid #0d9488',
+                        background: user?.twoFactorEnabled ? '#fef2f2' : '#f0fdfa',
+                        color: user?.twoFactorEnabled ? '#b91c1c' : '#0f766e',
+                        fontSize: '0.82rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {user?.twoFactorEnabled ? 'Tắt Bảo mật 2 lớp' : 'Bật Bảo mật 2 lớp'}
+                    </button>
+                  </div>
+
+                  {twoFactorErrorMsg && (
+                    <div className="alert-message error" role="alert" style={{ marginTop: '10px', marginBottom: 0 }}>
+                      <span>⚠️ {twoFactorErrorMsg}</span>
+                    </div>
+                  )}
+                  {twoFactorSuccessMsg && (
+                    <div className="alert-message success" role="status" style={{ marginTop: '10px', marginBottom: 0 }}>
+                      <span>✓ {twoFactorSuccessMsg}</span>
+                    </div>
+                  )}
+
+                  {showTwoFactorConfirm && (
+                    <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #e2e8f0' }}>
+                      <div className="form-group">
+                        <label>
+                          Nhập Mật khẩu hiện tại để xác nhận {twoFactorTargetEnabled ? 'BẬT' : 'TẮT'} 2FA
+                        </label>
+                        <input
+                          type="password"
+                          placeholder="Nhập mật khẩu tài khoản hiện tại"
+                          value={twoFactorPassword}
+                          onChange={(e) => setTwoFactorPassword(e.target.value)}
+                          disabled={savingTwoFactor}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+                        <button
+                          type="button"
+                          className="auth-submit-btn"
+                          style={{ flex: '1 1 160px', marginTop: 0 }}
+                          disabled={savingTwoFactor}
+                          onClick={handleConfirmToggleTwoFactor}
+                        >
+                          {savingTwoFactor
+                            ? 'Đang cập nhật...'
+                            : twoFactorTargetEnabled
+                            ? 'Xác nhận Bật 2FA'
+                            : 'Xác nhận Tắt 2FA'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingTwoFactor}
+                          onClick={() => {
+                            setShowTwoFactorConfirm(false);
+                            setTwoFactorPassword('');
+                            setTwoFactorErrorMsg('');
+                          }}
+                          style={{
+                            padding: '10px 14px',
+                            borderRadius: '10px',
+                            border: '1px solid #cbd5e1',
+                            background: '#f8fafc',
+                            color: '#334155',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* ========================================================

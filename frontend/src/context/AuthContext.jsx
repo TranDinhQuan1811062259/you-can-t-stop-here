@@ -289,6 +289,42 @@ export const AuthProvider = ({ children }) => {
     return res;
   };
 
+  const loginWithPin = async (credentials) => {
+    const res = await authService.loginWithPin(credentials);
+    const data = res?.data;
+    if (data?.token) {
+      applyAuthenticatedSession(data);
+      setIsAuthModalOpen(false);
+    }
+    return res;
+  };
+
+  const verifyTwoFactor = async (payload) => {
+    const res = await authService.verifyTwoFactor(payload);
+    const data = res?.data;
+    if (data?.token) {
+      applyAuthenticatedSession(data);
+      setIsAuthModalOpen(false);
+    }
+    return res;
+  };
+
+  const setQuickPin = async (payload) => {
+    const res = await authService.setQuickPin(payload);
+    if (res?.data) {
+      applyAuthenticatedSession(res.data);
+    }
+    return res;
+  };
+
+  const toggleTwoFactor = async (payload) => {
+    const res = await authService.toggleTwoFactor(payload);
+    if (res?.data) {
+      applyAuthenticatedSession(res.data);
+    }
+    return res;
+  };
+
   const register = async (userData) => {
     const res = await authService.register(userData);
     const data = res?.data;
@@ -446,6 +482,10 @@ export const AuthProvider = ({ children }) => {
         closeProfileModal,
         setIsProfileModalOpen: openProfileModal,
         login,
+        loginWithPin,
+        verifyTwoFactor,
+        setQuickPin,
+        toggleTwoFactor,
         loginWithOtp,
         register,
         verifyRegisterOtp,

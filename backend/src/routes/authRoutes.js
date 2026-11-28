@@ -29,6 +29,10 @@ import {
   submitRecoveryRequest,
   getRecoveryVerifyDetails,
   submitRecoveryVerifyAnswers,
+  setQuickPin,
+  toggleTwoFactor,
+  loginWithPin,
+  verifyTwoFactorOtp,
 } from '../controllers/authController.js';
 import { protect, optionalProtect } from '../middlewares/authMiddleware.js';
 import {
@@ -66,6 +70,8 @@ router.post('/register', otpTargetCooldownLimiter, otpSendLimiter, register);
 router.post('/verify-register-otp', authLimiter, verifyRegisterOtp);
 router.post('/resend-otp', otpTargetCooldownLimiter, otpSendLimiter, resendOtp);
 router.post('/login', authLimiter, login);
+router.post('/login-pin', authLimiter, loginWithPin);
+router.post('/verify-2fa', authLimiter, verifyTwoFactorOtp);
 router.post('/send-login-otp', otpTargetCooldownLimiter, otpSendLimiter, sendLoginOtp);
 router.post('/verify-login-otp', authLimiter, verifyLoginOtp);
 router.post('/forgot-password', otpTargetCooldownLimiter, otpSendLimiter, forgotPassword);
@@ -84,6 +90,8 @@ router.post('/social-login', authLimiter, socialOtpSendLimiter, otpTargetCooldow
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
 router.put('/security-questions', protect, updateSecurityQuestions);
+router.put('/pin', protect, authLimiter, setQuickPin);
+router.put('/2fa', protect, authLimiter, toggleTwoFactor);
 router.post('/change-password', protect, changePassword);
 router.get('/user/:id', optionalProtect, getUserProfile);
 

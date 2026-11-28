@@ -132,6 +132,42 @@ export const authService = {
   },
 
   /**
+   * Đăng nhập bằng Mã PIN 6 số nhanh (Quick PIN)
+   */
+  loginWithPin: async (credentials) => {
+    const res = await apiClient.post('/auth/login-pin', credentials);
+    if (res?.data?.token) {
+      saveSessionTokens(res.data);
+    }
+    return res;
+  },
+
+  /**
+   * Xác thực OTP Lớp 2 (2FA qua Email) -> nhận JWT
+   */
+  verifyTwoFactor: async (payload) => {
+    const res = await apiClient.post('/auth/verify-2fa', payload);
+    if (res?.data?.token) {
+      saveSessionTokens(res.data);
+    }
+    return res;
+  },
+
+  /**
+   * Thiết lập hoặc đổi Mã PIN 6 số nhanh (yêu cầu mật khẩu hiện tại)
+   */
+  setQuickPin: async (payload) => {
+    return apiClient.put('/auth/pin', payload);
+  },
+
+  /**
+   * Bật / Tắt Bảo mật 2 lớp (Email OTP) cho tài khoản (yêu cầu mật khẩu hiện tại)
+   */
+  toggleTwoFactor: async (payload) => {
+    return apiClient.put('/auth/2fa', payload);
+  },
+
+  /**
    * Gửi OTP đăng nhập không mật khẩu (Email hoặc Số điện thoại)
    */
   sendLoginOtp: async (payload) => {

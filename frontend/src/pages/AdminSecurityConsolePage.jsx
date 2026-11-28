@@ -65,6 +65,12 @@ const getActionBadge = (action) => {
       return { text: 'ADMIN PW RESET', variant: 'is-success' };
     case 'RECOVERY_REJECTED':
       return { text: 'REJECTED REQ', variant: 'is-danger' };
+    case 'USER_2FA_ENABLED':
+      return { text: '2FA ENABLED', variant: 'is-success' };
+    case 'USER_2FA_DISABLED':
+      return { text: '2FA DISABLED', variant: 'is-warn' };
+    case 'PIN_LOCKED':
+      return { text: 'PIN LOCKED', variant: 'is-danger' };
     case 'PORTAL_VISITED':
     default:
       return { text: 'PORTAL VISITED', variant: 'is-accent' };

@@ -15,11 +15,11 @@ export const AuthModal = () => {
     authMode,
     setAuthMode,
     login,
+    loginWithPin,
+    verifyTwoFactor,
     register,
     verifyRegisterOtp,
     resendOtp,
-    sendLoginOtp,
-    verifyLoginOtp,
     forgotPassword,
     resetPassword,
     recoveryLookup,
@@ -28,11 +28,11 @@ export const AuthModal = () => {
   } = useAuth();
 
   // Mode: 'login' | 'register'
-  // Login method: 'password' | 'otp'
+  // Login method: 'password' | 'pin'
   const [loginMethod, setLoginMethod] = useState('password');
 
   // Sub-views:
-  // null | 'register-otp' | 'login-otp-verify' | 'forgot-request' | 'forgot-reset' | 'recovery-questions' | 'recovery-done'
+  // null | 'register-otp' | 'login-2fa' | 'forgot-request' | 'forgot-reset' | 'recovery-questions' | 'recovery-done'
   const [subStep, setSubStep] = useState(null);
 
   // Shared inputs
@@ -41,11 +41,13 @@ export const AuthModal = () => {
   const [needsPhoneEmailField, setNeedsPhoneEmailField] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
 
   const [name, setName] = useState('');
   const [jobTitle, setJobTitle] = useState('');
 
-  // OTP / Reset Password state
+  // OTP / 2FA / Reset Password state
   const [otpCode, setOtpCode] = useState('');
   const [otpDeliveryTarget, setOtpDeliveryTarget] = useState('');
   const [otpDeliveryChannel, setOtpDeliveryChannel] = useState('email');
@@ -120,6 +122,7 @@ export const AuthModal = () => {
     setSuccessMsg('');
     setSubStep(null);
     setOtpCode('');
+    setPinInput('');
     setRecoveryResult(null);
   }, [isAuthModalOpen, clearColdStartTimer]);
 
@@ -269,8 +272,41 @@ export const AuthModal = () => {
   };
 
   // ========================================================
-  // 2. ĐĂNG NHẬP BẰNG MẬT KHẨU & MÃ OTP
+  // 2. ĐĂNG NHẬP LỚP 1: MẬT KHẨU HOẶC MÃ PIN 6 SỐ -> NHÁNH 2FA
   // ========================================================
+  const handleFirstFactorResponse = (res, fallbackIdentifier) => {
+    const data = res?.data;
+    if (data?.require2FA) {
+      setIdentifier(data.identifier || fallbackIdentifier);
+      setOtpDeliveryTarget(data.maskedEmail || fallbackIdentifier);
+      setOtpDeliveryChannel('email');
+      setOtpCooldown(data.resendCooldownSeconds ?? RESEND_COOLDOWN_SECONDS);
+      setOtpCode('');
+      setSubStep('login-2fa');
+      setSuccessMsg(
+        res?.message ||
+          `Bảo mật 2 lớp đang bật. Vui lòng nhập mã OTP 6 số đã gửi đến ${data.maskedEmail || 'Email của bạn'}.`
+      );
+    }
+  };
+
+  const handleFirstFactorError = (err, normalizedIdentifier) => {
+    const errData = err?.response?.data;
+    if (errData?.errors?.requireVerification) {
+      const targetId = errData.errors.identifier || normalizedIdentifier;
+      setIdentifier(targetId);
+      setAuthMode('register');
+      setSubStep('register-otp');
+      setOtpDeliveryTarget(errData.errors.deliveryTarget || targetId);
+      setOtpDeliveryChannel(errData.errors.deliveryChannel || 'email');
+      setOtpCooldown(errData.errors.retryAfterSeconds || 0);
+      setOtpCode('');
+      setSuccessMsg(errData.message || 'Vui lòng nhập mã OTP 6 số để kích hoạt tài khoản.');
+      return;
+    }
+    setErrorMsg(errData?.message || err?.message || 'Thông tin đăng nhập không chính xác.');
+  };
+
   const handlePasswordLogin = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -291,41 +327,38 @@ export const AuthModal = () => {
     beginRequestTracking();
 
     try {
-      await login({
+      const res = await login({
         identifier: parsed.normalized,
         password,
       });
+      handleFirstFactorResponse(res, parsed.normalized);
     } catch (err) {
-      const errData = err?.response?.data;
-      if (errData?.errors?.requireVerification) {
-        const targetId = errData.errors.identifier || parsed.normalized;
-        setIdentifier(targetId);
-        setAuthMode('register');
-        setSubStep('register-otp');
-        setOtpDeliveryTarget(errData.errors.deliveryTarget || targetId);
-        setOtpDeliveryChannel(errData.errors.deliveryChannel || 'email');
-        setOtpCooldown(errData.errors.retryAfterSeconds || 0);
-        setOtpCode('');
-        setSuccessMsg(errData.message || 'Vui lòng nhập mã OTP 6 số để kích hoạt tài khoản.');
-        return;
-      }
-      setErrorMsg(errData?.message || err?.message || 'Email/Số điện thoại hoặc mật khẩu không chính xác.');
+      handleFirstFactorError(err, parsed.normalized);
     } finally {
       endRequestTracking();
     }
   };
 
-  const handleSendLoginOtp = async (e) => {
+  const handlePinLogin = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
 
-    const parsed = detectAuthIdentifier(identifier.trim());
+    const cleanIdentifier = identifier.trim();
+    const cleanPin = pinInput.trim();
+
+    if (!cleanIdentifier) {
+      setErrorMsg('Vui lòng nhập Email hoặc Số điện thoại của tài khoản.');
+      return;
+    }
+
+    const parsed = detectAuthIdentifier(cleanIdentifier);
     if (!parsed.valid) {
-      setErrorMsg(
-        parsed.looksLikePhone
-          ? 'Số điện thoại Việt Nam phải gồm 10 chữ số hợp lệ.'
-          : 'Vui lòng nhập Email hoặc Số điện thoại đã đăng ký.'
-      );
+      setErrorMsg('Định dạng Email hoặc Số điện thoại không hợp lệ.');
+      return;
+    }
+
+    if (!/^\d{6}$/.test(cleanPin)) {
+      setErrorMsg('Mã PIN phải gồm đúng 6 chữ số.');
       return;
     }
 
@@ -333,37 +366,25 @@ export const AuthModal = () => {
     beginRequestTracking();
 
     try {
-      const res = await sendLoginOtp({ identifier: parsed.normalized });
-      const data = res?.data;
-      setIdentifier(data?.identifier || parsed.normalized);
-      setOtpDeliveryTarget(data?.deliveryTarget || parsed.normalized);
-      setOtpDeliveryChannel(data?.deliveryChannel || 'email');
-      setOtpCooldown(data?.resendCooldownSeconds || RESEND_COOLDOWN_SECONDS);
-      setOtpCode('');
-      setSubStep('login-otp-verify');
-      setSuccessMsg(res?.message || `Mã OTP đã được gửi đến ${data?.deliveryTarget || parsed.normalized}.`);
+      const res = await loginWithPin({
+        identifier: parsed.normalized,
+        pin: cleanPin,
+      });
+      handleFirstFactorResponse(res, parsed.normalized);
     } catch (err) {
-      const errData = err?.response?.data;
-      if (errData?.errors?.requireVerification) {
-        setIdentifier(errData.errors.identifier || parsed.normalized);
-        setAuthMode('register');
-        setSubStep('register-otp');
-        setOtpDeliveryTarget(errData.errors.deliveryTarget || parsed.normalized);
-        setOtpCode('');
-      }
-      setErrorMsg(errData?.message || err?.message || 'Không thể gửi mã OTP đăng nhập.');
+      handleFirstFactorError(err, parsed.normalized);
     } finally {
       endRequestTracking();
     }
   };
 
-  const handleVerifyLoginOtp = async (e) => {
+  const handleVerifyTwoFactor = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
 
     const cleanOtp = otpCode.replace(/\s+/g, '').trim();
     if (!/^\d{6}$/.test(cleanOtp)) {
-      setErrorMsg('Vui lòng nhập đầy đủ 6 chữ số mã OTP.');
+      setErrorMsg('Vui lòng nhập đầy đủ 6 chữ số mã OTP xác thực 2FA.');
       return;
     }
 
@@ -371,12 +392,12 @@ export const AuthModal = () => {
     beginRequestTracking();
 
     try {
-      await verifyLoginOtp({
+      await verifyTwoFactor({
         identifier: identifier.trim(),
         otp: cleanOtp,
       });
     } catch (err) {
-      setErrorMsg(err?.response?.data?.message || err?.message || 'Mã OTP đăng nhập không hợp lệ.');
+      setErrorMsg(err?.response?.data?.message || err?.message || 'Mã OTP bảo mật 2 lớp không chính xác.');
     } finally {
       endRequestTracking();
     }
@@ -596,11 +617,9 @@ export const AuthModal = () => {
       </div>
     );
 
-  const renderOtpStepHeader = (title, description) => (
+  const renderOtpStepHeader = (badgeText, title, description) => (
     <div className="auth-otp-header-card">
-      <div className="auth-otp-badge">
-        {otpDeliveryChannel === 'sms' ? '📱 SMS OTP' : '📧 Email OTP'}
-      </div>
+      <div className="auth-otp-badge">{badgeText}</div>
       <h3 className="auth-otp-title">{title}</h3>
       <p className="auth-otp-desc">
         {description}{' '}
@@ -634,17 +653,17 @@ export const AuthModal = () => {
                 ? 'Khôi phục mật khẩu'
                 : subStep === 'register-otp'
                 ? 'Kích hoạt tài khoản'
-                : subStep === 'login-otp-verify'
-                ? 'Xác thực OTP đăng nhập'
+                : subStep === 'login-2fa'
+                ? 'Xác thực 2 lớp (2FA)'
                 : authMode === 'login'
                 ? 'Chào mừng trở lại'
                 : 'Tạo tài khoản mới'}
             </h2>
             <p className="auth-modal-subtitle">
               {subStep
-                ? 'Xác thực bảo mật & khôi phục tài khoản trực tiếp qua máy chủ MongoDB.'
+                ? 'Xác thực bảo mật trực tiếp qua cơ sở dữ liệu MongoDB.'
                 : authMode === 'login'
-                ? 'Đăng nhập bằng Email hoặc Số điện thoại đã kích hoạt của bạn.'
+                ? 'Đăng nhập nhanh bằng Mật khẩu hoặc Mã PIN 6 số tự đặt.'
                 : 'Đăng ký nhanh bằng Email hoặc Số điện thoại và xác thực OTP để bắt đầu.'}
             </p>
           </div>
@@ -696,6 +715,63 @@ export const AuthModal = () => {
           <div className="alert-message success" role="status">
             <span>✓ {successMsg}</span>
           </div>
+        )}
+
+        {/* ================= BƯỚC 2FA (SAU KHI QUA LỚP 1 MẬT KHẨU HOẶC PIN) ================= */}
+        {subStep === 'login-2fa' && (
+          <form noValidate onSubmit={handleVerifyTwoFactor} className="auth-form">
+            {renderOtpStepHeader(
+              '🛡️ BẢO MẬT 2 LỚP (EMAIL OTP)',
+              'Nhập mã xác thực 2FA',
+              'Mã OTP gồm 6 chữ số (hiệu lực 5 phút) đã được gửi tới Email'
+            )}
+
+            <div className="form-group">
+              <label htmlFor="auth-2fa-otp">Mã OTP bảo mật 2 lớp (6 chữ số)</label>
+              <input
+                id="auth-2fa-otp"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                autoComplete="one-time-code"
+                className="auth-otp-input"
+                placeholder="••••••"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                disabled={isSubmitting}
+              />
+            </div>
+
+            {renderColdStartNotice()}
+
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
+              {isSubmitting ? 'Đang xác thực 2FA...' : 'Xác nhận OTP & Đăng nhập'}
+            </button>
+
+            <div className="auth-otp-actions-row">
+              <button
+                type="button"
+                className="auth-link-btn"
+                disabled={otpCooldown > 0 || isSubmitting}
+                onClick={() => handleResendOtp('login_2fa')}
+              >
+                {otpCooldown > 0 ? `Gửi lại mã (${otpCooldown}s)` : 'Gửi lại mã OTP'}
+              </button>
+              <button
+                type="button"
+                className="auth-link-btn"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setSubStep(null);
+                  setOtpCode('');
+                  setErrorMsg('');
+                  setSuccessMsg('');
+                }}
+              >
+                ← Quay lại đăng nhập
+              </button>
+            </div>
+          </form>
         )}
 
         {/* ================= QUÊN MẬT KHẨU BƯỚC 1 ================= */}
@@ -874,6 +950,7 @@ export const AuthModal = () => {
         {subStep === 'forgot-reset' && (
           <form noValidate onSubmit={handleResetPasswordSubmit} className="auth-form">
             {renderOtpStepHeader(
+              otpDeliveryChannel === 'sms' ? '📱 SMS OTP' : '📧 Email OTP',
               'Nhập mã OTP & Mật khẩu mới',
               'Mã khôi phục gồm 6 chữ số có hiệu lực 5 phút đã gửi tới'
             )}
@@ -964,6 +1041,7 @@ export const AuthModal = () => {
         {subStep === 'register-otp' && (
           <form noValidate onSubmit={handleVerifyRegisterOtp} className="auth-form">
             {renderOtpStepHeader(
+              otpDeliveryChannel === 'sms' ? '📱 SMS OTP' : '📧 Email OTP',
               'Nhập mã OTP kích hoạt tài khoản',
               'Mã kích hoạt gồm 6 chữ số (hiệu lực 5 phút) đã gửi tới'
             )}
@@ -1015,62 +1093,7 @@ export const AuthModal = () => {
           </form>
         )}
 
-        {/* ================= ĐĂNG NHẬP OTP BƯỚC 2 ================= */}
-        {subStep === 'login-otp-verify' && (
-          <form noValidate onSubmit={handleVerifyLoginOtp} className="auth-form">
-            {renderOtpStepHeader(
-              'Xác thực OTP đăng nhập',
-              'Mã đăng nhập 6 chữ số (hiệu lực 5 phút) đã gửi tới'
-            )}
-
-            <div className="form-group">
-              <label htmlFor="auth-login-otp">Mã OTP (6 chữ số)</label>
-              <input
-                id="auth-login-otp"
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                autoComplete="one-time-code"
-                className="auth-otp-input"
-                placeholder="••••••"
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                disabled={isSubmitting}
-              />
-            </div>
-
-            {renderColdStartNotice()}
-
-            <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
-              {isSubmitting ? 'Đang xác thực...' : 'Xác nhận & Đăng nhập'}
-            </button>
-
-            <div className="auth-otp-actions-row">
-              <button
-                type="button"
-                className="auth-link-btn"
-                disabled={otpCooldown > 0 || isSubmitting}
-                onClick={() => handleResendOtp('login')}
-              >
-                {otpCooldown > 0 ? `Gửi lại mã (${otpCooldown}s)` : 'Gửi lại mã OTP'}
-              </button>
-              <button
-                type="button"
-                className="auth-link-btn"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setSubStep(null);
-                  setErrorMsg('');
-                  setSuccessMsg('');
-                }}
-              >
-                ← Đổi Email / SĐT
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* ================= MÀN HÌNH CHÍNH: ĐĂNG NHẬP (CHỈ 2 TAB: MẬT KHẨU | MÃ OTP) ================= */}
+        {/* ================= MÀN HÌNH CHÍNH: ĐĂNG NHẬP (MẬT KHẨU | MÃ PIN) ================= */}
         {!isInSubFlow && authMode === 'login' && (
           <>
             <div className="auth-method-tabs" role="tablist" aria-label="Phương thức đăng nhập">
@@ -1086,11 +1109,11 @@ export const AuthModal = () => {
               <button
                 type="button"
                 role="tab"
-                aria-selected={loginMethod === 'otp'}
-                className={`auth-method-pill ${loginMethod === 'otp' ? 'active' : ''}`}
-                onClick={() => switchLoginMethod('otp')}
+                aria-selected={loginMethod === 'pin'}
+                className={`auth-method-pill ${loginMethod === 'pin' ? 'active' : ''}`}
+                onClick={() => switchLoginMethod('pin')}
               >
-                Mã OTP
+                Mã PIN
               </button>
             </div>
 
@@ -1155,13 +1178,13 @@ export const AuthModal = () => {
               </form>
             )}
 
-            {/* Tab 2: Đăng nhập Mã OTP */}
-            {loginMethod === 'otp' && (
-              <form noValidate onSubmit={handleSendLoginOtp} className="auth-form">
+            {/* Tab 2: Đăng nhập Mã PIN 6 số nhanh */}
+            {loginMethod === 'pin' && (
+              <form noValidate onSubmit={handlePinLogin} className="auth-form">
                 <div className="form-group">
-                  <label htmlFor="auth-otp-identifier">Email hoặc Số điện thoại đã đăng ký</label>
+                  <label htmlFor="auth-pin-identifier">Email hoặc Số điện thoại đã đăng ký</label>
                   <input
-                    id="auth-otp-identifier"
+                    id="auth-pin-identifier"
                     type="text"
                     autoComplete="username"
                     placeholder="tenban@gmail.com hoặc 0901234567"
@@ -1169,15 +1192,51 @@ export const AuthModal = () => {
                     onChange={(e) => setIdentifier(e.target.value)}
                     disabled={isSubmitting}
                   />
+                </div>
+
+                <div className="form-group">
+                  <div className="auth-label-row">
+                    <label htmlFor="auth-pin-code">Mã PIN 6 số</label>
+                    <button
+                      type="button"
+                      className="auth-link-btn"
+                      disabled={isSubmitting}
+                      onClick={() => switchLoginMethod('password')}
+                    >
+                      Dùng mật khẩu?
+                    </button>
+                  </div>
+                  <div className="auth-password-wrap">
+                    <input
+                      id="auth-pin-code"
+                      type={showPin ? 'text' : 'password'}
+                      inputMode="numeric"
+                      maxLength={6}
+                      autoComplete="off"
+                      className="auth-otp-input"
+                      placeholder="••••••"
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      disabled={isSubmitting}
+                    />
+                    <button
+                      type="button"
+                      className="auth-eye-btn"
+                      aria-label={showPin ? 'Ẩn Mã PIN' : 'Hiện Mã PIN'}
+                      onClick={() => setShowPin((v) => !v)}
+                    >
+                      {showPin ? 'Ẩn' : 'Hiện'}
+                    </button>
+                  </div>
                   <small className="auth-field-hint">
-                    Nhập SĐT đã liên kết Email để nhận mã OTP 6 số đăng nhập không cần mật khẩu.
+                    Nhập Mã PIN 6 số bạn đã thiết lập trong phần Hồ sơ cá nhân (sai 5 lần tạm khóa 15 phút).
                   </small>
                 </div>
 
                 {renderColdStartNotice()}
 
                 <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
-                  {isSubmitting ? 'Đang gửi mã OTP...' : 'Gửi mã OTP đăng nhập'}
+                  {isSubmitting ? 'Đang xác thực PIN...' : 'Đăng nhập bằng Mã PIN'}
                 </button>
               </form>
             )}

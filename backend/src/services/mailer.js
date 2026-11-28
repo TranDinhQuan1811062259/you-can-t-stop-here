@@ -287,10 +287,13 @@ export const sendRegistrationOtp = async (toEmail, otpCode) => {
 export const sendOtpEmail = async (toEmail, otpCode, purpose = 'register') => {
   const isRegister = purpose === 'register';
   const isAdminGate = purpose === 'admin_gate';
+  const isTwoFactor = purpose === 'login_2fa';
   const actionText = isAdminGate
     ? 'mở khóa khu vực Quản Trị (Lớp 2)'
     : isRegister
     ? 'kích hoạt tài khoản mới'
+    : isTwoFactor
+    ? 'xác thực bảo mật 2 lớp (2FA) khi đăng nhập'
     : purpose === 'forgot_password' || purpose === 'reset_password'
     ? 'đặt lại mật khẩu'
     : 'đăng nhập';

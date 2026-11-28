@@ -65,7 +65,7 @@ const userSchema = new mongoose.Schema(
     },
     otpPurpose: {
       type: String,
-      enum: ['register', 'login', 'reset_password', null],
+      enum: ['register', 'login', 'login_2fa', 'reset_password', null],
       default: null,
     },
     otpTargetEmail: {
@@ -73,6 +73,23 @@ const userSchema = new mongoose.Schema(
       default: null,
       lowercase: true,
       trim: true,
+    },
+    pinHash: {
+      type: String,
+      default: null,
+    },
+    pinFailedAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    pinLockedUntil: {
+      type: Date,
+      default: null,
+    },
+    twoFactorEnabled: {
+      type: Boolean,
+      default: false,
     },
     mustChangePassword: {
       type: Boolean,
