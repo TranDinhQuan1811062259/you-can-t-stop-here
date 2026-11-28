@@ -237,7 +237,7 @@ export const VoiceCloningModal = ({ isOpen, onClose, onVoiceSaved }) => {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose} style={{ zIndex: 10005 }}>
+    <div className="modal-backdrop app-modal-backdrop-top" onClick={onClose} style={{ zIndex: 200010 }}>
       <div
         className="modal-box voice-cloning-modal"
         style={{ maxWidth: '520px', borderRadius: '18px', padding: '24px' }}

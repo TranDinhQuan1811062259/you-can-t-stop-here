@@ -26,6 +26,10 @@ const userSchema = new mongoose.Schema(
       required: false,
       minlength: [6, 'Mật khẩu phải có ít nhất 6 ký tự'],
     },
+    hasPassword: {
+      type: Boolean,
+      default: true,
+    },
     role: {
       type: String,
       enum: ['user', 'moderator', 'admin'],

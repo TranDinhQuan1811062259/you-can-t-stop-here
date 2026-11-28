@@ -1219,9 +1219,9 @@ export const PostDetailPage = () => {
               </div>
 
               {/* Media hiển thị: Video ngắn / Khoảnh khắc ảnh / Ảnh bìa bài viết */}
-              {post.postType === 'video' ? (
+              {(post.postType || post.type) === 'video' ? (
                 (() => {
-                  const vUrl = (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '';
+                  const vUrl = (post.videoUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '').trim();
                   const ytId = extractYouTubeId(vUrl);
                   if (ytId) {
                     return (
@@ -1266,7 +1266,7 @@ export const PostDetailPage = () => {
                     </div>
                   );
                 })()
-              ) : post.postType === 'photo' ? (
+              ) : (post.postType || post.type) === 'photo' ? (
                 <div style={{ marginBottom: '24px' }}>
                   {post.mediaUrls && post.mediaUrls.length > 1 ? (
                     <div
@@ -1299,7 +1299,7 @@ export const PostDetailPage = () => {
                     </div>
                   ) : (
                     <img
-                      src={(post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '/images/office-night.jpg'}
+                      src={post.imageUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '/images/office-night.jpg'}
                       alt={post.title}
                       className="post-featured-image"
                       style={{ borderRadius: '16px', maxHeight: '560px', objectFit: 'cover' }}
@@ -1372,7 +1372,7 @@ export const PostDetailPage = () => {
                         if (targetId) {
                           await handleAddFriend(targetId);
                           alert(`Đã kết bạn với ${authorName}! Bạn có thể đọc bài ngay.`);
-                          window.location.reload();
+                          window.dispatchEvent(new Event('post_updated'));
                         }
                       }}
                     >

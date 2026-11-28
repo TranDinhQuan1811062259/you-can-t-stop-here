@@ -55,64 +55,94 @@ const saveFileLocally = (buffer, originalName = 'image.png') => {
 };
 
 /**
- * Tải ảnh bìa hoặc ảnh nội dung bài viết lên Cloudinary hoặc Lưu trữ Cục bộ
+ * Tải ảnh hoặc video ngắn lên Cloudinary (resource_type: 'auto') hoặc Lưu trữ Cục bộ
  */
 export const uploadImage = async (req, res) => {
   try {
     let fileBuffer = null;
     let originalName = 'upload.png';
+    let detectedType = 'image';
 
     // 1. Nhận file từ FormData (Multer)
     if (req.file) {
+      const mime = String(req.file.mimetype || '').toLowerCase();
+      const isSafeImage = mime.startsWith('image/') && !mime.includes('svg');
+      const isSafeVideo = mime.startsWith('video/');
+      if (mime && !isSafeImage && !isSafeVideo) {
+        return sendError(res, {
+          message: 'Chỉ hỗ trợ tải lên tệp ảnh (JPG, PNG, WEBP, GIF) hoặc video (MP4, WebM, MOV).',
+          status: 400,
+        });
+      }
       fileBuffer = req.file.buffer;
       originalName = req.file.originalname || 'upload.png';
-    } else if (req.body?.image) {
-      // 2. Nhận file từ Base64 trong JSON body
-      const base64Data = req.body.image.replace(/^data:image\/\w+;base64,/, '');
+      if (isSafeVideo) {
+        detectedType = 'video';
+      }
+    } else if (req.body?.image || req.body?.media) {
+      // 2. Nhận file từ Base64 trong JSON body (fallback an toàn)
+      const rawPayload = String(req.body.media || req.body.image || '');
+      const videoMatch = rawPayload.match(/^data:(video\/[\w.+-]+);base64,/i);
+      const base64Data = rawPayload.replace(/^data:(image|video)\/[\w.+-]+(?:;[^;,]+)*;base64,/i, '');
       fileBuffer = Buffer.from(base64Data, 'base64');
-      originalName = req.body.fileName || 'image.png';
+      if (videoMatch) {
+        detectedType = 'video';
+        originalName = req.body.fileName || 'video.webm';
+      } else {
+        originalName = req.body.fileName || 'image.png';
+      }
     }
 
-    if (!fileBuffer) {
+    if (!fileBuffer || fileBuffer.length === 0) {
       return sendError(res, {
-        message: 'Vui lòng chọn một file ảnh để tải lên',
+        message: 'Vui lòng chọn một file ảnh hoặc video để tải lên',
         status: 400,
       });
     }
 
-    // 3. Nếu đã cấu hình Cloudinary thật, thử tải lên Cloudinary
+    // 3. Nếu đã cấu hình Cloudinary thật, tải lên Cloudinary (auto hỗ trợ image & video)
     if (isCloudinaryConfigured()) {
       try {
         const result = await uploadToCloudinary(fileBuffer, 'you_cant_stop_here/posts');
         return sendSuccess(res, {
-          message: 'Tải ảnh lên Cloudinary thành công',
+          message:
+            result.resource_type === 'video' || detectedType === 'video'
+              ? 'Tải video lên Cloudinary thành công'
+              : 'Tải ảnh lên Cloudinary thành công',
           data: result,
         });
       } catch (cloudErr) {
-        console.warn('Lỗi Cloudinary, tự động lưu ảnh cục bộ:', cloudErr.message);
+        console.warn('Lỗi Cloudinary, tự động lưu cục bộ:', cloudErr.message);
       }
     }
 
-    // 4. Nếu chưa cấu hình Cloudinary hoặc Cloudinary lỗi, lưu ảnh trực tiếp vào backend/uploads
+    // 4. Nếu chưa cấu hình Cloudinary hoặc Cloudinary lỗi, lưu trực tiếp vào uploads cục bộ
     const localUrl = saveFileLocally(fileBuffer, originalName);
 
     return sendSuccess(res, {
-      message: 'Đã lưu trữ ảnh thành công trên máy chủ cục bộ',
+      message:
+        detectedType === 'video'
+          ? 'Đã lưu trữ video thành công trên máy chủ'
+          : 'Đã lưu trữ ảnh thành công trên máy chủ',
       data: {
         url: localUrl,
+        secure_url: localUrl,
         public_id: localUrl,
+        resource_type: detectedType,
         format: path.extname(originalName).replace('.', ''),
         isLocal: true,
       },
     });
   } catch (error) {
-    console.error('Lỗi upload image:', error);
+    console.error('Lỗi upload media:', error);
     return sendError(res, {
-      message: error.message || 'Lỗi khi tải ảnh lên',
+      message: error.message || 'Lỗi khi tải tệp đa phương tiện lên',
       status: 500,
     });
   }
 };
+
+export const uploadMedia = uploadImage;
 
 /**
  * Phân tích và trích xuất nội dung từ file văn bản (Word .docx, PDF, .txt, .md)

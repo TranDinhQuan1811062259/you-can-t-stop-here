@@ -224,6 +224,17 @@ export const authService = {
   },
 
   /**
+   * Tạo mật khẩu lần đầu cho tài khoản đăng nhập qua Google (hasPassword === false)
+   */
+  setAccountPassword: async (payload) => {
+    const res = await apiClient.post('/auth/set-password', payload);
+    if (res?.data?.token) {
+      saveSessionTokens(res.data);
+    }
+    return res;
+  },
+
+  /**
    * Đổi mật khẩu ngay cho user đang đăng nhập (xóa mustChangePassword)
    */
   changePassword: async (payload) => {

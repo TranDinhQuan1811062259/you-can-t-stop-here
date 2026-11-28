@@ -33,10 +33,13 @@ export const uploadToCloudinary = async (fileBuffer, folder = 'you_cant_stop_her
           if (error) return reject(error);
           resolve({
             url: result.secure_url,
+            secure_url: result.secure_url,
             public_id: result.public_id,
+            resource_type: result.resource_type,
             format: result.format,
             width: result.width,
             height: result.height,
+            duration: result.duration,
           });
         }
       );

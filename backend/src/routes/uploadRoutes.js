@@ -1,5 +1,5 @@
 import express from 'express';
-import { uploadImage, parseUploadedDocument } from '../controllers/uploadController.js';
+import { uploadImage, uploadMedia, parseUploadedDocument } from '../controllers/uploadController.js';
 import { protect, optionalProtect } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
@@ -11,7 +11,7 @@ const multerMiddleware = async (req, res, next) => {
     const storage = multerModule.default.memoryStorage();
     const upload = multerModule.default({
       storage,
-      limits: { fileSize: 25 * 1024 * 1024 }, // 25MB cho cả ảnh và tài liệu Word/PDF
+      limits: { fileSize: 50 * 1024 * 1024 }, // 50MB cho ảnh, video ngắn webcam & tài liệu
     }).single('file');
 
     upload(req, res, (err) => {
@@ -24,8 +24,9 @@ const multerMiddleware = async (req, res, next) => {
   }
 };
 
-// Endpoint tải ảnh lên Cloudinary hoặc Lưu Cục Bộ (bảo vệ bởi protect)
+// Endpoint tải ảnh/video lên Cloudinary hoặc Lưu Cục Bộ (bảo vệ bởi protect)
 router.post('/', protect, multerMiddleware, uploadImage);
+router.post('/media', protect, multerMiddleware, uploadMedia);
 
 // Endpoint trích xuất nội dung từ file Word (.docx), PDF (.pdf), Text (.txt)
 router.post('/document', optionalProtect, multerMiddleware, parseUploadedDocument);

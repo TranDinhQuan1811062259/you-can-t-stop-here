@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useState, useRef, Suspense, lazy } from 'react';
-import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { invalidatePostsCache } from '../../services/postService';
 import { RouteLoadingFallback } from '../common/RouteLoadingFallback';
 import { Header } from './Header';
 import { Footer } from './Footer';
@@ -47,6 +48,7 @@ import {
 export const MainLayout = () => {
   const { user, isAuthenticated } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isThemeScheduleOpen, setIsThemeScheduleOpen] = useState(false);
@@ -617,7 +619,15 @@ export const MainLayout = () => {
           <CreatePostModal
             isOpen={isCreateOpen}
             onClose={() => setIsCreateOpen(false)}
-            onPostCreated={() => window.location.reload()}
+            onPostCreated={(newPost) => {
+              setIsCreateOpen(false);
+              invalidatePostsCache();
+              window.dispatchEvent(new CustomEvent('freedom_post_created', { detail: { post: newPost } }));
+              window.dispatchEvent(new Event('post_updated'));
+              if (location.pathname !== '/') {
+                navigate('/');
+              }
+            }}
           />
         </Suspense>
       )}

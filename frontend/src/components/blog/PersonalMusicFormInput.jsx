@@ -220,13 +220,13 @@ export const PersonalMusicFormInput = ({ value, onChange }) => {
       </div>
 
       <p
+        className="modal-muted-text"
         style={{
           margin: '0 0 10px',
           width: '100%',
           maxWidth: '100%',
           boxSizing: 'border-box',
           fontSize: '0.8rem',
-          color: '#64748b',
           lineHeight: 1.45,
           overflowWrap: 'anywhere',
         }}
@@ -336,7 +336,7 @@ export const PersonalMusicFormInput = ({ value, onChange }) => {
           }}
         >
           <div style={{ minWidth: 0, maxWidth: '100%' }}>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '3px' }}>
+            <label className="modal-section-heading" style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '3px' }}>
               Tên bài hát (tùy chọn):
             </label>
             <input
@@ -360,7 +360,7 @@ export const PersonalMusicFormInput = ({ value, onChange }) => {
             />
           </div>
           <div style={{ minWidth: 0, maxWidth: '100%' }}>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '3px' }}>
+            <label className="modal-section-heading" style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '3px' }}>
               Nghệ sĩ / Ca sĩ (tùy chọn):
             </label>
             <input
@@ -401,10 +401,10 @@ export const PersonalMusicFormInput = ({ value, onChange }) => {
         }}
       >
         <span
+          className="modal-muted-text"
           style={{
             fontSize: '0.74rem',
             fontWeight: 600,
-            color: '#64748b',
             display: 'inline-flex',
             alignItems: 'center',
             gap: '4px',

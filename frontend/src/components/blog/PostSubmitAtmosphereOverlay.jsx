@@ -107,7 +107,7 @@ export const PostSubmitAtmosphereOverlay = ({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 100000,
+        zIndex: 200020,
         pointerEvents: 'none',
         overflow: 'hidden',
       }}

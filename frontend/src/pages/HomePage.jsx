@@ -104,6 +104,20 @@ export const HomePage = () => {
     setCurrentPage(1);
   }, [selectedTag, searchQuery, sortBy, visibilityFilter, selectedCategory, selectedPostType]);
 
+  // Khi vừa đăng bài viết mới từ bất kỳ đâu (Header / Quick Dock / Trang Chủ): đặt về Mới nhất & làm mới danh sách mượt mà không reload
+  useEffect(() => {
+    const handlePostCreatedSync = () => {
+      setSelectedPostType('all');
+      setVisibilityFilter('all');
+      setSortBy('newest');
+      setCurrentPage(1);
+    };
+    window.addEventListener('freedom_post_created', handlePostCreatedSync);
+    return () => {
+      window.removeEventListener('freedom_post_created', handlePostCreatedSync);
+    };
+  }, []);
+
   const { posts, pagination, loading, isSlowLoading, error, refetch } = usePosts({
     category: selectedCategory,
     tag: selectedTag,
@@ -586,11 +600,15 @@ export const HomePage = () => {
           <CreatePostModal
             isOpen={isCreateOpen}
             onClose={() => setIsCreateOpen(false)}
-            onPostCreated={() => {
+            onPostCreated={(newPost) => {
               setIsCreateOpen(false);
+              setSelectedPostType('all');
+              setVisibilityFilter('all');
               setSortBy('newest');
               setCurrentPage(1);
+              window.dispatchEvent(new CustomEvent('freedom_post_created', { detail: { post: newPost } }));
               window.dispatchEvent(new Event('post_updated'));
+              refetch();
             }}
           />
         </Suspense>

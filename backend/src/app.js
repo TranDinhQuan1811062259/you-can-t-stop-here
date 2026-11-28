@@ -81,10 +81,9 @@ app.use(cors({
   credentials: true,
 }));
 
-// Giới hạn kích thước payload JSON và form urlencoded tối đa 2MB (chống DOS và cạn kiệt RAM).
-// Lưu ý: Các tệp tải lên (ảnh, tài liệu, âm thanh) được xử lý riêng qua Multer multipart streaming.
-app.use(express.json({ limit: '2mb' }));
-app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+// Giới hạn kích thước payload JSON và form urlencoded 15MB làm lớp dự phòng an toàn (media lớn dùng Multer multipart -> Cloudinary).
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));

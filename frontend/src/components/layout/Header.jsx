@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Link, NavLink, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { postService, prefetchPosts } from '../../services/postService';
+import { postService, prefetchPosts, invalidatePostsCache } from '../../services/postService';
 import { eventService } from '../../services/eventService';
 import { isSoundEnabled, toggleSound, playClickSound, playFestiveEventSound } from '../../utils/soundEffects';
 import { getActiveSeason, setActiveSeason, SEASONS } from '../../utils/seasonUtils';
@@ -628,8 +628,15 @@ export const Header = () => {
   const closeNav = () => setIsNavOpen(false);
 
   const handlePostCreated = (newPost) => {
-    navigate(`/post/${newPost.slug}`);
-    window.location.reload();
+    setIsCreateOpen(false);
+    invalidatePostsCache();
+    window.dispatchEvent(new CustomEvent('freedom_post_created', { detail: { post: newPost } }));
+    window.dispatchEvent(new Event('post_updated'));
+    if (newPost?.slug) {
+      navigate(`/post/${newPost.slug}`);
+    } else {
+      navigate('/');
+    }
   };
 
   const handleSeasonSelect = (seasonId) => {

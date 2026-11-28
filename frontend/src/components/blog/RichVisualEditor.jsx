@@ -249,19 +249,48 @@ export const RichVisualEditor = ({ value, onChange, placeholder = 'Hãy thoải 
   // ===============================================
   // XỬ LÝ ẢNH & VIDEO TỪ CAMERA / WEBCAM
   // ===============================================
-  const handleMediaCaptured = (media) => {
-    if (!media || !media.dataUrl) return;
+  const handleMediaCaptured = async (media) => {
+    setIsCameraModalOpen(false);
+    if (!media) return;
+
+    let file = media.file;
+    if (!file && media.dataUrl) {
+      try {
+        const blob = await fetch(media.dataUrl).then((r) => r.blob());
+        file = new File(
+          [blob],
+          `editor-camera-${Date.now()}.${media.type === 'video' ? 'webm' : 'jpg'}`,
+          { type: blob.type || (media.type === 'video' ? 'video/webm' : 'image/jpeg') }
+        );
+      } catch (_) {}
+    }
+
+    let finalSrc = media.dataUrl || '';
+    if (file) {
+      try {
+        const uploaded = await uploadService.uploadMedia(file);
+        const remoteUrl = uploaded?.secure_url || uploaded?.url;
+        if (remoteUrl) finalSrc = remoteUrl;
+      } catch (err) {
+        console.warn('Upload media từ Camera thất bại:', err?.message || err);
+        if (media.type === 'video') {
+          alert('Không thể tải video từ Camera lên máy chủ. Vui lòng thử quay đoạn ngắn hơn.');
+          return;
+        }
+      }
+    }
+
+    if (!finalSrc) return;
 
     if (media.type === 'image') {
-      const imgHtml = `<p><img src="${media.dataUrl}" alt="Ảnh chụp trực tiếp từ Camera" style="max-width: 100%; border-radius: 8px; margin: 14px 0; display: block; box-shadow: 0 4px 14px rgba(0,0,0,0.15);" /></p><p><br></p>`;
+      const imgHtml = `<p><img src="${finalSrc}" alt="Ảnh chụp trực tiếp từ Camera" style="max-width: 100%; border-radius: 8px; margin: 14px 0; display: block; box-shadow: 0 4px 14px rgba(0,0,0,0.15);" /></p><p><br></p>`;
       executeCmd('insertHTML', imgHtml);
     } else if (media.type === 'video') {
       const vidHtml = `<div class="editor-captured-video-wrap" contenteditable="false" style="margin: 14px 0;">
-        <video controls playsinline src="${media.dataUrl}" style="max-width: 100%; width: 100%; border-radius: 10px; background: #000; display: block; box-shadow: 0 4px 16px rgba(0,0,0,0.2);"></video>
+        <video controls playsinline src="${finalSrc}" style="max-width: 100%; width: 100%; border-radius: 10px; background: #000; display: block; box-shadow: 0 4px 16px rgba(0,0,0,0.2);"></video>
       </div><p><br></p>`;
       executeCmd('insertHTML', vidHtml);
     }
-    setIsCameraModalOpen(false);
   };
 
   // ===============================================

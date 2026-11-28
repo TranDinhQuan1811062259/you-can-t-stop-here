@@ -8,6 +8,31 @@ const postSchema = new mongoose.Schema(
       default: 'article',
       index: true,
     },
+    type: {
+      type: String,
+      enum: ['article', 'photo', 'video'],
+      default: 'article',
+    },
+    imageUrl: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    videoUrl: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    caption: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    readingTime: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
     mediaUrls: [
       {
         type: String,

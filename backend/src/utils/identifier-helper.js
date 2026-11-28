@@ -140,6 +140,7 @@ export const sanitizeUserForResponse = (userDoc, overrides = {}) => {
     status: u.status === 'banned' ? 'banned' : 'active',
     isVerified: Boolean(u.isVerified),
     hasPin: overrides.hasPin !== undefined ? Boolean(overrides.hasPin) : Boolean(u.pinHash),
+    hasPassword: overrides.hasPassword !== undefined ? Boolean(overrides.hasPassword) : u.hasPassword !== false,
     twoFactorEnabled: Boolean(u.twoFactorEnabled),
     mustChangePassword: Boolean(u.mustChangePassword),
     securityQuestions: safeSecurityQuestions,

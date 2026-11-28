@@ -1312,6 +1312,7 @@ export const resetPassword = async (req, res) => {
     }
 
     user.password = await hashPassword(newPassword);
+    user.hasPassword = true;
     user.mustChangePassword = false;
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     clearUserOtpFields(user);
@@ -1483,6 +1484,7 @@ export const socialLogin = async (req, res) => {
         name: String(name || otpRecord.pendingName || 'Thành viên').trim(),
         email: cleanEmail,
         password: randomPassword,
+        hasPassword: false,
         role,
         isVerified: true,
         jobTitle: jobTitle || otpRecord.pendingJobTitle || 'Thành viên cộng đồng',
@@ -1733,13 +1735,16 @@ export const updateProfile = async (req, res) => {
           status: 400,
         });
       }
-      if (!currentPassword || !(await user.comparePassword(String(currentPassword)))) {
-        return sendError(res, {
-          message: 'Mật khẩu hiện tại không chính xác.',
-          status: 400,
-        });
+      if (user.hasPassword !== false) {
+        if (!currentPassword || !(await user.comparePassword(String(currentPassword)))) {
+          return sendError(res, {
+            message: 'Mật khẩu hiện tại không chính xác.',
+            status: 400,
+          });
+        }
       }
       user.password = await hashPassword(cleanNewPw);
+      user.hasPassword = true;
       user.mustChangePassword = false;
       user.tokenVersion = (user.tokenVersion || 0) + 1;
       passwordUpdated = true;
@@ -2070,6 +2075,7 @@ export const handleOAuthCallback = async (req, res) => {
         name: profile.name.trim(),
         email: cleanEmail,
         password: randomPw,
+        hasPassword: false,
         role: adminEmailEnv && cleanEmail === adminEmailEnv ? 'admin' : 'user',
         isVerified: true,
         jobTitle: provider === 'github' ? 'Senior Software Engineer' : 'Thành viên cộng đồng',
@@ -2570,6 +2576,7 @@ export const googleLogin = async (req, res) => {
         name: googleName,
         email: cleanEmail,
         password: randomPassword,
+        hasPassword: false,
         role: assignedRole,
         isVerified: payload.email_verified !== false,
         jobTitle: assignedRole === 'admin' ? 'Quản trị viên Hệ thống' : 'Thành viên cộng đồng',
@@ -2730,6 +2737,7 @@ export const changePassword = async (req, res) => {
     }
 
     user.password = await hashPassword(newPassword);
+    user.hasPassword = true;
     user.mustChangePassword = false;
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     clearUserOtpFields(user);
@@ -3150,13 +3158,6 @@ export const setQuickPin = async (req, res) => {
       return sendError(res, { message: 'Phiên đăng nhập không hợp lệ.', status: 401 });
     }
 
-    if (!currentPassword) {
-      return sendError(res, {
-        message: 'Vui lòng nhập Mật khẩu hiện tại để xác nhận chủ tài khoản.',
-        status: 400,
-      });
-    }
-
     if (!/^\d{6}$/.test(cleanPin)) {
       return sendError(res, {
         message: 'Mã PIN phải gồm đúng 6 chữ số (0-9).',
@@ -3165,16 +3166,23 @@ export const setQuickPin = async (req, res) => {
     }
 
     const user = await User.findById(userId);
-    if (!user || !user.password) {
+    if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
     }
 
-    const isMatch = await user.comparePassword(currentPassword);
-    if (!isMatch) {
-      return sendError(res, {
-        message: 'Mật khẩu hiện tại không chính xác.',
-        status: 400,
-      });
+    if (user.hasPassword !== false) {
+      if (!currentPassword) {
+        return sendError(res, {
+          message: 'Vui lòng nhập Mật khẩu hiện tại để xác nhận chủ tài khoản.',
+          status: 400,
+        });
+      }
+      if (!user.password || !(await user.comparePassword(currentPassword))) {
+        return sendError(res, {
+          message: 'Mật khẩu hiện tại không chính xác.',
+          status: 400,
+        });
+      }
     }
 
     user.pinHash = await hashPassword(cleanPin);
@@ -3217,24 +3225,24 @@ export const toggleTwoFactor = async (req, res) => {
       });
     }
 
-    if (!currentPassword) {
-      return sendError(res, {
-        message: 'Vui lòng nhập Mật khẩu hiện tại để xác nhận thay đổi bảo mật 2 lớp.',
-        status: 400,
-      });
-    }
-
     const user = await User.findById(userId);
-    if (!user || !user.password) {
+    if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
     }
 
-    const isMatch = await user.comparePassword(currentPassword);
-    if (!isMatch) {
-      return sendError(res, {
-        message: 'Mật khẩu hiện tại không chính xác.',
-        status: 400,
-      });
+    if (user.hasPassword !== false) {
+      if (!currentPassword) {
+        return sendError(res, {
+          message: 'Vui lòng nhập Mật khẩu hiện tại để xác nhận thay đổi bảo mật 2 lớp.',
+          status: 400,
+        });
+      }
+      if (!user.password || !(await user.comparePassword(currentPassword))) {
+        return sendError(res, {
+          message: 'Mật khẩu hiện tại không chính xác.',
+          status: 400,
+        });
+      }
     }
 
     if (enabled && !user.email) {
@@ -3261,6 +3269,7 @@ export const toggleTwoFactor = async (req, res) => {
       details: {
         userId: String(user._id),
         twoFactorEnabled: enabled,
+        authMethod: user.hasPassword === false ? 'oauth_session' : 'password',
       },
     }).catch(() => {});
 
@@ -3273,6 +3282,60 @@ export const toggleTwoFactor = async (req, res) => {
   } catch (error) {
     return sendError(res, {
       message: error.message || 'Lỗi khi cập nhật cài đặt Bảo mật 2 lớp.',
+      status: 500,
+    });
+  }
+};
+
+/**
+ * 26b. Tạo mật khẩu đăng nhập lần đầu cho tài khoản Google/OAuth chưa có mật khẩu (hasPassword === false)
+ * POST /api/auth/set-password
+ */
+export const setAccountPassword = async (req, res) => {
+  try {
+    if (!(await ensureDatabaseReadyOr503(res))) return;
+
+    const userId = req.user?._id;
+    const newPassword = String(req.body?.newPassword || req.body?.password || '');
+
+    if (!userId || !String(userId).match(/^[0-9a-fA-F]{24}$/)) {
+      return sendError(res, { message: 'Phiên đăng nhập không hợp lệ.', status: 401 });
+    }
+
+    if (!newPassword || newPassword.length < 6 || newPassword.length > 128) {
+      return sendError(res, {
+        message: 'Mật khẩu mới phải từ 6 đến 128 ký tự.',
+        status: 400,
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
+    }
+
+    if (user.hasPassword !== false) {
+      return sendError(res, {
+        message: 'Tài khoản này đã có mật khẩu. Vui lòng sử dụng chức năng Đổi mật khẩu.',
+        status: 400,
+      });
+    }
+
+    user.password = await hashPassword(newPassword);
+    user.hasPassword = true;
+    user.mustChangePassword = false;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    clearUserOtpFields(user);
+    await user.save();
+
+    const sessionPayload = await issueAuthSessionPayload(user);
+    return sendSuccess(res, {
+      message: 'Tạo mật khẩu đăng nhập thành công! Từ nay bạn có thể đăng nhập bằng Email/Mật khẩu hoặc Google.',
+      data: sessionPayload,
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: error.message || 'Lỗi khi tạo mật khẩu đăng nhập.',
       status: 500,
     });
   }

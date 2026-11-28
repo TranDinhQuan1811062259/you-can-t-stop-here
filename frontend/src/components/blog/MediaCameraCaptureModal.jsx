@@ -2,14 +2,15 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { playClickSound } from '../../utils/soundEffects';
 
-export const MediaCameraCaptureModal = ({ isOpen, onClose, onMediaCaptured }) => {
-  const [activeTab, setActiveTab] = useState('photo'); // 'photo' | 'video'
+export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose, onMediaCaptured }) => {
+  const [activeTab, setActiveTab] = useState(initialTab === 'video' ? 'video' : 'photo'); // 'photo' | 'video'
   const [cameraStream, setCameraStream] = useState(null);
   const [cameraError, setCameraError] = useState('');
   const [facingMode, setFacingMode] = useState('user'); // 'user' (trước) | 'environment' (sau)
 
   // Trạng thái chụp ảnh
   const [capturedPhoto, setCapturedPhoto] = useState(null);
+  const [capturedPhotoBlob, setCapturedPhotoBlob] = useState(null);
 
   // Trạng thái quay video
   const [isRecording, setIsRecording] = useState(false);
@@ -142,7 +143,14 @@ export const MediaCameraCaptureModal = ({ isOpen, onClose, onMediaCaptured }) =>
 
   useEffect(() => {
     if (isOpen === true) {
+      setActiveTab(initialTab === 'video' ? 'video' : 'photo');
+    }
+  }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    if (isOpen === true) {
       setCapturedPhoto(null);
+      setCapturedPhotoBlob(null);
       revokeRecordedVideoUrl();
       setRecordedVideoBlob(null);
       setRecordedVideoUrl(null);
@@ -165,6 +173,7 @@ export const MediaCameraCaptureModal = ({ isOpen, onClose, onMediaCaptured }) =>
     stopCamera();
     revokeRecordedVideoUrl();
     setCapturedPhoto(null);
+    setCapturedPhotoBlob(null);
     setRecordedVideoBlob(null);
     setRecordedVideoUrl(null);
     setIsRecording(false);
@@ -222,7 +231,16 @@ export const MediaCameraCaptureModal = ({ isOpen, onClose, onMediaCaptured }) =>
         ctx.scale(-1, 1);
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            setCapturedPhotoBlob(blob);
+          }
+        },
+        'image/jpeg',
+        0.88
+      );
       setCapturedPhoto(dataUrl);
       stopCamera();
     }
@@ -231,20 +249,31 @@ export const MediaCameraCaptureModal = ({ isOpen, onClose, onMediaCaptured }) =>
   const handleRetakePhoto = () => {
     playClickSound();
     setCapturedPhoto(null);
+    setCapturedPhotoBlob(null);
     startCamera(facingMode);
   };
 
   const handleConfirmInsertPhoto = () => {
     playClickSound();
-    if (!capturedPhoto) return;
+    if (!capturedPhoto && !capturedPhotoBlob) return;
+
+    let photoFile = null;
+    if (capturedPhotoBlob) {
+      photoFile = new File([capturedPhotoBlob], `webcam-photo-${Date.now()}.jpg`, {
+        type: 'image/jpeg',
+        lastModified: Date.now(),
+      });
+    }
 
     if (onMediaCaptured) {
       onMediaCaptured({
         type: 'image',
+        file: photoFile,
         dataUrl: capturedPhoto,
         source: 'camera',
       });
     }
+    setCapturedPhotoBlob(null);
     stopCamera();
     if (onClose) onClose();
   };
@@ -335,26 +364,23 @@ export const MediaCameraCaptureModal = ({ isOpen, onClose, onMediaCaptured }) =>
     playClickSound();
     if (!recordedVideoBlob) return;
 
-    // Chuyển đổi sang base64 dataUrl hoặc truyền URL blob
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64Url = reader.result;
-      if (onMediaCaptured) {
-        onMediaCaptured({
-          type: 'video',
-          dataUrl: base64Url,
-          blobUrl: recordedVideoUrl,
-          source: 'camera',
-        });
-      }
-      stopCamera();
-      revokeRecordedVideoUrl();
-      if (onClose) onClose();
-    };
-    reader.onerror = () => {
-      alert('Không thể đọc dữ liệu video vừa quay. Vui lòng thử lại.');
-    };
-    reader.readAsDataURL(recordedVideoBlob);
+    const mimeType = recordedVideoBlob.type || 'video/webm';
+    const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+    const videoFile = new File([recordedVideoBlob], `webcam-video-${Date.now()}.${ext}`, {
+      type: mimeType,
+      lastModified: Date.now(),
+    });
+
+    if (onMediaCaptured) {
+      onMediaCaptured({
+        type: 'video',
+        file: videoFile,
+        source: 'camera',
+      });
+    }
+    stopCamera();
+    revokeRecordedVideoUrl();
+    if (onClose) onClose();
   };
 
   // Fallback tải file trực tiếp từ camera qua HTML5 file input
@@ -363,19 +389,15 @@ export const MediaCameraCaptureModal = ({ isOpen, onClose, onMediaCaptured }) =>
     if (!file) return;
 
     const isVid = file.type.startsWith('video');
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (onMediaCaptured) {
-        onMediaCaptured({
-          type: isVid ? 'video' : 'image',
-          dataUrl: reader.result,
-          source: 'camera_fallback',
-        });
-      }
-      stopCamera();
-      if (onClose) onClose();
-    };
-    reader.readAsDataURL(file);
+    if (onMediaCaptured) {
+      onMediaCaptured({
+        type: isVid ? 'video' : 'image',
+        file,
+        source: 'camera_fallback',
+      });
+    }
+    stopCamera();
+    if (onClose) onClose();
   };
 
   const formatSeconds = (sec) => {

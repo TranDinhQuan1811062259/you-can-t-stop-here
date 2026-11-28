@@ -234,15 +234,16 @@ export const PostCard = ({ post }) => {
   const customAccentColor = postAtmosphere.customColor || themeMeta.accentColor;
 
   // Xử lý định dạng bài viết đa phương tiện (article, photo, video)
-  const postFormat = post.postType || 'article';
-  const videoSource = (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '';
+  const postFormat = post.postType || post.type || 'article';
+  const rawMediaFirst = Array.isArray(post.mediaUrls) && post.mediaUrls[0] ? String(post.mediaUrls[0]).trim() : '';
+  const videoSource = String(post.videoUrl || rawMediaFirst || post.coverImage || '').trim();
   const ytVideoId = postFormat === 'video' ? extractYouTubeId(videoSource) : null;
   const isDirectVideo =
     postFormat === 'video' &&
-    videoSource &&
+    Boolean(videoSource) &&
     !ytVideoId &&
-    (videoSource.includes('.mp4') || videoSource.includes('.webm') || videoSource.includes('/video/upload/') || videoSource.startsWith('data:video'));
-  const photoSource = (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '/images/office-night.jpg';
+    !videoSource.endsWith('/images/sun.jpg');
+  const photoSource = String(post.imageUrl || rawMediaFirst || post.coverImage || '/images/office-night.jpg').trim();
   const photoCount = post.mediaUrls && Array.isArray(post.mediaUrls) ? post.mediaUrls.length : 1;
 
   return (

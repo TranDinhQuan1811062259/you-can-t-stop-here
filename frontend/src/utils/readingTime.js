@@ -40,16 +40,17 @@ export const countWords = (text = '') => {
  */
 export const calculateReadingTime = (post) => {
   if (!post) {
-    return { minutes: 1, text: '⏱️ ~1 phút đọc', words: 0, isMediaOnly: false };
+    return { minutes: 1, text: '⏱️ 1 phút đọc', words: 0, isMediaOnly: false };
   }
 
-  const postType = post.postType || 'article';
+  const postType = post.postType || post.type || 'article';
 
   // 1. Thước phim ngắn (Video)
   if (postType === 'video') {
+    const minutes = Math.max(1, Math.ceil(Number(post.readingTime) || 2));
     return {
-      minutes: 2,
-      text: '🎬 ~2 phút xem',
+      minutes,
+      text: `🎬 ${minutes} phút xem`,
       words: 0,
       isMediaOnly: true,
     };
@@ -57,11 +58,11 @@ export const calculateReadingTime = (post) => {
 
   // 2. Khoảnh khắc ảnh (Photo)
   if (postType === 'photo') {
-    const photoCount = Array.isArray(post.mediaUrls) ? post.mediaUrls.length : 1;
-    const estMinutes = photoCount > 4 ? 2 : 1;
+    const photoCount = Array.isArray(post.mediaUrls) ? Math.max(1, post.mediaUrls.length) : 1;
+    const estMinutes = Math.max(1, Math.ceil(photoCount > 4 ? 2 : 1));
     return {
       minutes: estMinutes,
-      text: `📷 ~${estMinutes} phút xem`,
+      text: `📷 ${estMinutes} phút xem`,
       words: 0,
       isMediaOnly: true,
     };
@@ -70,15 +71,19 @@ export const calculateReadingTime = (post) => {
   // 3. Bài viết sâu (Article hoặc không gắn loại)
   const fullContent = [post.title || '', post.summary || '', post.content || ''].join(' ');
   const plainText = stripHtmlAndMarkdown(fullContent);
-  const words = countWords(plainText);
+  const words = Math.max(0, countWords(plainText));
 
-  // Tốc độ đọc trung bình người trưởng thành: ~200 - 220 từ/phút
+  // Tốc độ đọc trung bình người trưởng thành: ~200 - 220 từ/phút — luôn tối thiểu 1 phút
   const WORDS_PER_MINUTE = 200;
-  const minutes = Math.max(1, Math.ceil(words / WORDS_PER_MINUTE));
+  const rawMinutes = Number(post.readingTime);
+  const computedMinutes = Math.max(1, Math.ceil(words / WORDS_PER_MINUTE));
+  const minutes = Number.isFinite(rawMinutes) && rawMinutes >= 1 && words === 0
+    ? Math.max(1, Math.ceil(rawMinutes))
+    : computedMinutes;
 
   return {
     minutes,
-    text: `⏱️ ~${minutes} phút đọc`,
+    text: `⏱️ ${minutes} phút đọc`,
     words,
     isMediaOnly: false,
   };

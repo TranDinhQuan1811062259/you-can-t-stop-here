@@ -2,21 +2,35 @@ import apiClient from './apiClient';
 
 export const uploadService = {
   /**
-   * Tải ảnh lên máy chủ (Cloudinary hoặc lưu trữ cục bộ)
-   * @param {File} file File ảnh được chọn từ input[type="file"]
+   * Tải ảnh hoặc video lên máy chủ (Cloudinary resource_type: 'auto' hoặc lưu trữ cục bộ)
+   * @param {File|Blob} file File ảnh/video
+   * @param {string} [fileName] Tên file dự phòng nếu truyền Blob
    */
-  uploadImage: async (file) => {
+  uploadMedia: async (file, fileName) => {
     const formData = new FormData();
-    formData.append('file', file);
+    if (fileName && !(file instanceof File)) {
+      formData.append('file', file, fileName);
+    } else {
+      formData.append('file', file);
+    }
 
     // Không set thủ công Content-Type để Axios và trình duyệt tự động tạo multipart boundary
     const response = await apiClient.post('/upload', formData, {
+      timeout: 120000, // 120s cho file video ngắn hoặc Cloudinary upload
       headers: {
         'Content-Type': undefined,
       },
     });
 
-    return response.data; // Trả về { url, public_id, isLocal, ... }
+    return response?.data?.url || response?.data?.secure_url ? response.data : response;
+  },
+
+  /**
+   * Tải ảnh lên máy chủ (Cloudinary hoặc lưu trữ cục bộ)
+   * @param {File} file File ảnh được chọn từ input[type="file"]
+   */
+  uploadImage: async (file) => {
+    return uploadService.uploadMedia(file);
   },
 
   /**

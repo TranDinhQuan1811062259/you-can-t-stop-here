@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
 import { uploadService } from '../../services/uploadService';
@@ -87,11 +89,14 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     updateSecurityQuestions,
     setQuickPin,
     toggleTwoFactor,
+    setAccountPassword,
     applyAuthenticatedSession,
     profileModalTab,
     logout,
     logoutAll,
   } = useAuth();
+  const location = useLocation();
+  const prevPathnameRef = useRef(location.pathname);
   const [activeTab, setActiveTab] = useState('info'); // 'info' | 'layout' | 'music'
   const [previewPlayingId, setPreviewPlayingId] = useState(null);
   const previewAudioRef = useRef(null);
@@ -158,6 +163,11 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
   });
 
   const [showPasswordChange, setShowPasswordChange] = useState(false);
+  const [setPwNewValue, setSetPwNewValue] = useState('');
+  const [setPwConfirmValue, setSetPwConfirmValue] = useState('');
+  const [savingSetPassword, setSavingSetPassword] = useState(false);
+  const [setPwErrorMsg, setSetPwErrorMsg] = useState('');
+  const [setPwSuccessMsg, setSetPwSuccessMsg] = useState('');
   const [showSecurityQuestionsBox, setShowSecurityQuestionsBox] = useState(false);
   const [secQuestions, setSecQuestions] = useState([
     { question: 'Tên thú cưng đầu tiên của bạn là gì?', answer: '' },
@@ -255,6 +265,10 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
         confirmPassword: '',
       });
       setShowPasswordChange(Boolean(user.mustChangePassword));
+      setSetPwNewValue('');
+      setSetPwConfirmValue('');
+      setSetPwErrorMsg('');
+      setSetPwSuccessMsg('');
       setShowSecurityQuestionsBox(false);
       const existingSec = Array.isArray(user.securityQuestions) ? user.securityQuestions : [];
       setSecQuestions([
@@ -288,6 +302,21 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     }
   }, [user, isOpen]);
 
+  // Tự động đóng modal khi người dùng chuyển route (ví dụ bấm sang /music)
+  useEffect(() => {
+    if (location.pathname !== prevPathnameRef.current) {
+      prevPathnameRef.current = location.pathname;
+      if (isOpen) {
+        if (previewAudioRef.current) {
+          previewAudioRef.current.pause();
+        }
+        setIsLogoutConfirmOpen(false);
+        setIsVoiceCloningOpen(false);
+        if (onClose) onClose();
+      }
+    }
+  }, [location.pathname, isOpen, onClose]);
+
   // Dừng nghe thử khi đóng modal
   useEffect(() => {
     return () => {
@@ -311,6 +340,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
   };
 
   if (!isOpen || !user) return null;
+
+  const hasAccountPassword = user?.hasPassword !== false;
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -409,80 +440,62 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
   const handleWallpaperFileChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setUploadingWallpaper(true);
     setErrorMsg('');
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const base64Url = event.target?.result;
-      handleLayoutChange('bgImage', base64Url);
-
-      try {
-        const result = await uploadService.uploadImage(file);
-        if (result?.url) {
-          handleLayoutChange('bgImage', result.url);
-        }
-      } catch (err) {
-        console.warn('Lỗi upload ảnh nền, dùng ảnh Base64:', err.message);
-      } finally {
-        setUploadingWallpaper(false);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const result = await uploadService.uploadMedia(file);
+      const remoteUrl = result?.secure_url || result?.url;
+      if (!remoteUrl) throw new Error('Máy chủ không trả về URL ảnh.');
+      handleLayoutChange('bgImage', remoteUrl);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.message || err?.message || 'Không thể tải ảnh nền lên máy chủ.');
+    } finally {
+      setUploadingWallpaper(false);
+    }
   };
 
   const handleAvatarFileChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setUploadingAvatar(true);
     setErrorMsg('');
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const base64Url = event.target?.result;
-      setFormData((prev) => ({ ...prev, avatar: base64Url }));
-
-      try {
-        const result = await uploadService.uploadImage(file);
-        if (result?.url) {
-          setFormData((prev) => ({ ...prev, avatar: result.url }));
-        }
-      } catch (err) {
-        console.warn('Lỗi upload avatar lên API, dùng ảnh cục bộ/Base64:', err.message);
-      } finally {
-        setUploadingAvatar(false);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const result = await uploadService.uploadMedia(file);
+      const remoteUrl = result?.secure_url || result?.url;
+      if (!remoteUrl) throw new Error('Máy chủ không trả về URL ảnh đại diện.');
+      setFormData((prev) => ({ ...prev, avatar: remoteUrl }));
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.message || err?.message || 'Không thể tải ảnh đại diện lên máy chủ.');
+    } finally {
+      setUploadingAvatar(false);
+    }
   };
 
   const handleCoverFileChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setUploadingCover(true);
     setErrorMsg('');
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const base64Url = event.target?.result;
-      setFormData((prev) => ({ ...prev, coverImage: base64Url }));
-
-      try {
-        const result = await uploadService.uploadImage(file);
-        if (result?.url) {
-          setFormData((prev) => ({ ...prev, coverImage: result.url }));
-        }
-      } catch (err) {
-        console.warn('Lỗi upload ảnh bìa lên API, dùng ảnh cục bộ/Base64:', err.message);
-      } finally {
-        setUploadingCover(false);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const result = await uploadService.uploadMedia(file);
+      const remoteUrl = result?.secure_url || result?.url;
+      if (!remoteUrl) throw new Error('Máy chủ không trả về URL ảnh bìa.');
+      setFormData((prev) => ({ ...prev, coverImage: remoteUrl }));
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.message || err?.message || 'Không thể tải ảnh bìa lên máy chủ.');
+    } finally {
+      setUploadingCover(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -511,7 +524,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
       return;
     }
 
-    if (showPasswordChange) {
+    if (showPasswordChange && hasAccountPassword) {
       if (!formData.newPassword) {
         setErrorMsg('Vui lòng nhập mật khẩu mới nếu muốn đổi mật khẩu.');
         return;
@@ -543,7 +556,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
       socialLinks: formData.socialLinks,
     };
 
-    if (showPasswordChange && formData.newPassword) {
+    if (showPasswordChange && hasAccountPassword && formData.newPassword) {
       payload.currentPassword = formData.currentPassword;
       payload.newPassword = formData.newPassword;
     }
@@ -616,7 +629,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     const cleanPin = newPinValue.trim();
     const cleanConfirm = confirmPinValue.trim();
 
-    if (!pinCurrentPassword) {
+    if (hasAccountPassword && !pinCurrentPassword) {
       setPinErrorMsg('Vui lòng nhập Mật khẩu hiện tại để xác nhận.');
       return;
     }
@@ -633,7 +646,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     setSavingPin(true);
     try {
       const res = await setQuickPin({
-        currentPassword: pinCurrentPassword,
+        ...(hasAccountPassword ? { currentPassword: pinCurrentPassword } : {}),
         pin: cleanPin,
       });
       setPinSuccessMsg(res?.message || 'Đã lưu Mã PIN 6 số đăng nhập nhanh thành công!');
@@ -646,6 +659,37 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
       );
     } finally {
       setSavingPin(false);
+    }
+  };
+
+  const handleCreateAccountPassword = async () => {
+    if (savingSetPassword) return;
+    setSetPwErrorMsg('');
+    setSetPwSuccessMsg('');
+
+    if (!setPwNewValue || setPwNewValue.length < 6 || setPwNewValue.length > 128) {
+      setSetPwErrorMsg('Mật khẩu mới phải từ 6 đến 128 ký tự.');
+      return;
+    }
+    if (setPwNewValue !== setPwConfirmValue) {
+      setSetPwErrorMsg('Xác nhận mật khẩu mới chưa trùng khớp.');
+      return;
+    }
+
+    if (playClickSound) playClickSound();
+    setSavingSetPassword(true);
+    try {
+      const res = await setAccountPassword({ newPassword: setPwNewValue });
+      setSetPwSuccessMsg(res?.message || '✓ Tạo mật khẩu đăng nhập thành công!');
+      setSetPwNewValue('');
+      setSetPwConfirmValue('');
+      setShowPasswordChange(false);
+    } catch (err) {
+      setSetPwErrorMsg(
+        err?.response?.data?.message || err?.message || 'Không thể tạo mật khẩu lúc này.'
+      );
+    } finally {
+      setSavingSetPassword(false);
     }
   };
 
@@ -670,7 +714,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     setTwoFactorErrorMsg('');
     setTwoFactorSuccessMsg('');
 
-    if (!twoFactorPassword) {
+    if (hasAccountPassword && !twoFactorPassword) {
       setTwoFactorErrorMsg('Vui lòng nhập Mật khẩu hiện tại để xác nhận.');
       return;
     }
@@ -680,7 +724,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     try {
       const res = await toggleTwoFactor({
         enabled: twoFactorTargetEnabled,
-        currentPassword: twoFactorPassword,
+        ...(hasAccountPassword ? { currentPassword: twoFactorPassword } : {}),
       });
       setTwoFactorSuccessMsg(
         res?.message ||
@@ -699,10 +743,10 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
     }
   };
 
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
+  const modalContent = (
+    <div className="modal-backdrop app-modal-backdrop-top edit-profile-backdrop" onClick={onClose}>
       <div
-        className="modal-box"
+        className="modal-box edit-profile-modal-box"
         style={{ maxWidth: '640px', maxHeight: '92vh', overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -978,7 +1022,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
               {/* Mạng xã hội */}
               <div className="form-group" style={{ marginTop: '16px' }}>
-                <label style={{ fontWeight: 700, color: '#1e293b', marginBottom: '8px', display: 'block' }}>
+                <label className="modal-section-heading" style={{ fontWeight: 700, marginBottom: '8px', display: 'block' }}>
                   🌐 Liên kết mạng xã hội cá nhân
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px' }}>
@@ -1070,11 +1114,11 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 }}
               >
                 <div>
-                  <strong style={{ fontSize: '0.9rem', color: '#4338ca', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <strong className="modal-indigo-title" style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <span>🎙️</span>
                     <span>Phòng Thu Âm Giọng Đọc Cá Nhân</span>
                   </strong>
-                  <span style={{ fontSize: '0.78rem', color: '#64748b', display: 'block', marginTop: '2px' }}>
+                  <span className="modal-muted-text" style={{ fontSize: '0.78rem', display: 'block', marginTop: '2px' }}>
                     Thu âm mẫu giọng để bài viết tâm sự được cất lên bằng chính chất giọng ấm áp của bạn.
                   </span>
                 </div>
@@ -1089,12 +1133,16 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 </button>
               </div>
 
-              {/* Đổi mật khẩu toggle button */}
+              {/* Tạo mật khẩu (nếu là tài khoản Google chưa có mật khẩu) hoặc Đổi mật khẩu tài khoản */}
               <div style={{ marginTop: '16px', marginBottom: '14px' }}>
                 <button
                   type="button"
                   className="profile-toggle-password-btn"
-                  onClick={() => setShowPasswordChange((prev) => !prev)}
+                  onClick={() => {
+                    setShowPasswordChange((prev) => !prev);
+                    setSetPwErrorMsg('');
+                    setSetPwSuccessMsg('');
+                  }}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1102,26 +1150,100 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                     padding: '8px 16px',
                     borderRadius: '8px',
                     border: showPasswordChange ? '1.5px solid var(--primary-color)' : '1px solid #cbd5e1',
-                    background: showPasswordChange ? '#ecfdf5' : '#f8fafc',
-                    color: showPasswordChange ? 'var(--primary-color)' : '#334155',
+                    background: showPasswordChange ? 'rgba(16, 185, 129, 0.12)' : 'var(--modal-surface-soft, #f8fafc)',
+                    color: showPasswordChange ? 'var(--primary-color)' : 'inherit',
                     fontSize: '0.88rem',
                     fontWeight: 600,
                     cursor: 'pointer',
                     transition: 'all 0.2s ease',
                   }}
                 >
-                  <span>{showPasswordChange ? '✕ Đóng đổi mật khẩu' : '🔐 Đổi mật khẩu tài khoản'}</span>
+                  <span>
+                    {showPasswordChange
+                      ? hasAccountPassword
+                        ? '✕ Đóng đổi mật khẩu'
+                        : '✕ Đóng tạo mật khẩu'
+                      : hasAccountPassword
+                      ? '🔐 Đổi mật khẩu tài khoản'
+                      : '🔑 Tạo mật khẩu đăng nhập'}
+                  </span>
                 </button>
               </div>
 
-              {showPasswordChange && (
-                <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '16px' }}>
+              {showPasswordChange && !hasAccountPassword && (
+                <div className="modal-surface-box" style={{ marginBottom: '16px' }}>
+                  <div
+                    style={{
+                      background: 'rgba(14, 165, 233, 0.12)',
+                      border: '1px solid rgba(56, 189, 248, 0.45)',
+                      color: '#0284c7',
+                      padding: '8px 12px',
+                      borderRadius: '6px',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      marginBottom: '10px',
+                    }}
+                  >
+                    🌐 Tài khoản đang đăng nhập qua Google và chưa có mật khẩu riêng. Tạo mật khẩu mới giúp bạn có thể đăng nhập thêm bằng Email & Mật khẩu bất cứ lúc nào.
+                  </div>
+
+                  {setPwErrorMsg && (
+                    <div className="alert-message error" role="alert" style={{ marginBottom: '10px' }}>
+                      <span>⚠️ {setPwErrorMsg}</span>
+                    </div>
+                  )}
+                  {setPwSuccessMsg && (
+                    <div className="alert-message success" role="status" style={{ marginBottom: '10px' }}>
+                      <span>{setPwSuccessMsg}</span>
+                    </div>
+                  )}
+
+                  <div className="form-group">
+                    <label>Mật khẩu đăng nhập mới (tối thiểu 6 ký tự)</label>
+                    <input
+                      type="password"
+                      placeholder="Nhập mật khẩu mới (≥ 6 ký tự)"
+                      value={setPwNewValue}
+                      onChange={(e) => {
+                        setSetPwNewValue(e.target.value);
+                        setSetPwErrorMsg('');
+                      }}
+                      disabled={savingSetPassword}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Xác nhận mật khẩu mới</label>
+                    <input
+                      type="password"
+                      placeholder="Nhập lại mật khẩu mới"
+                      value={setPwConfirmValue}
+                      onChange={(e) => {
+                        setSetPwConfirmValue(e.target.value);
+                        setSetPwErrorMsg('');
+                      }}
+                      disabled={savingSetPassword}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="auth-submit-btn"
+                    disabled={savingSetPassword}
+                    onClick={handleCreateAccountPassword}
+                    style={{ marginTop: '6px' }}
+                  >
+                    {savingSetPassword ? 'Đang tạo mật khẩu...' : '🔑 Lưu & Tạo mật khẩu đăng nhập'}
+                  </button>
+                </div>
+              )}
+
+              {showPasswordChange && hasAccountPassword && (
+                <div className="modal-surface-box" style={{ marginBottom: '16px' }}>
                   {user?.mustChangePassword && (
                     <div
                       style={{
-                        background: '#fef3c7',
+                        background: 'rgba(245, 158, 11, 0.16)',
                         border: '1px solid #f59e0b',
-                        color: '#92400e',
+                        color: '#d97706',
                         padding: '8px 12px',
                         borderRadius: '6px',
                         fontSize: '0.82rem',
@@ -1172,34 +1294,14 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                   <button
                     type="button"
+                    className="modal-toggle-pill-btn"
                     onClick={() => setShowSecurityQuestionsBox((prev) => !prev)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '8px 16px',
-                      borderRadius: '8px',
-                      border: showSecurityQuestionsBox ? '1.5px solid #0d9488' : '1px solid #cbd5e1',
-                      background: showSecurityQuestionsBox ? '#f0fdfa' : '#f8fafc',
-                      color: showSecurityQuestionsBox ? '#0f766e' : '#1e293b',
-                      fontSize: '0.88rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
                   >
                     <span>{showSecurityQuestionsBox ? '✕ Đóng câu hỏi bảo mật' : '🛡️ Thiết lập Câu hỏi bảo mật'}</span>
                   </button>
 
                   <span
-                    style={{
-                      fontSize: '0.78rem',
-                      fontWeight: 700,
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                      background: user?.hasSecurityQuestions ? '#ecfdf5' : '#f1f5f9',
-                      color: user?.hasSecurityQuestions ? '#047857' : '#475569',
-                      border: user?.hasSecurityQuestions ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
-                    }}
+                    className={`modal-status-pill ${user?.hasSecurityQuestions ? 'is-active' : ''}`}
                   >
                     {user?.hasSecurityQuestions
                       ? `✓ Đã cài ${user?.securityQuestions?.length || 1} câu hỏi`
@@ -1208,16 +1310,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 </div>
 
                 {showSecurityQuestionsBox && (
-                  <div
-                    style={{
-                      marginTop: '10px',
-                      background: '#f8fafc',
-                      padding: '14px',
-                      borderRadius: '10px',
-                      border: '1px solid #cbd5e1',
-                    }}
-                  >
-                    <p style={{ fontSize: '0.82rem', color: '#475569', marginTop: 0, marginBottom: '10px', lineHeight: 1.45 }}>
+                  <div className="modal-surface-box" style={{ marginTop: '10px' }}>
+                    <p className="modal-muted-text" style={{ fontSize: '0.82rem', marginTop: 0, marginBottom: '10px', lineHeight: 1.45 }}>
                       Câu trả lời được mã hóa an toàn bằng bcryptjs trên máy chủ (không hiển thị lại). Dùng để tự động duyệt cấp mật khẩu mới nếu bạn quên mật khẩu hoặc mất Email.
                     </p>
 
@@ -1327,19 +1421,16 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   BẢO MẬT ĐĂNG NHẬP: MÃ PIN 6 SỐ & BẢO MẬT 2 LỚP (2FA EMAIL OTP)
                  ======================================================== */}
               <div
+                className="modal-surface-box"
                 style={{
                   marginTop: '14px',
                   marginBottom: '16px',
-                  padding: '14px',
-                  borderRadius: '10px',
-                  background: '#f8fafc',
-                  border: '1px solid #cbd5e1',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '14px',
                 }}
               >
-                <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div className="modal-section-heading" style={{ fontWeight: 700, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span>🔐</span>
                   <span>Bảo mật đăng nhập (Mã PIN nhanh &amp; 2FA Email OTP)</span>
                 </div>
@@ -1349,23 +1440,11 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                     <button
                       type="button"
+                      className="modal-toggle-pill-btn"
                       onClick={() => {
                         setShowQuickPinBox((prev) => !prev);
                         setPinErrorMsg('');
                         setPinSuccessMsg('');
-                      }}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 14px',
-                        borderRadius: '8px',
-                        border: showQuickPinBox ? '1.5px solid #0d9488' : '1px solid #cbd5e1',
-                        background: showQuickPinBox ? '#f0fdfa' : '#ffffff',
-                        color: showQuickPinBox ? '#0f766e' : '#1e293b',
-                        fontSize: '0.86rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
                       }}
                     >
                       <span>
@@ -1377,17 +1456,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                       </span>
                     </button>
 
-                    <span
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        padding: '4px 10px',
-                        borderRadius: '999px',
-                        background: user?.hasPin ? '#ecfdf5' : '#f1f5f9',
-                        color: user?.hasPin ? '#047857' : '#475569',
-                        border: user?.hasPin ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
-                      }}
-                    >
+                    <span className={`modal-status-pill ${user?.hasPin ? 'is-active' : ''}`}>
                       {user?.hasPin ? '✓ Đã cài Mã PIN 6 số' : 'Chưa cài Mã PIN'}
                     </span>
                   </div>
@@ -1404,17 +1473,23 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   )}
 
                   {showQuickPinBox && (
-                    <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #e2e8f0' }}>
-                      <div className="form-group">
-                        <label>Mật khẩu hiện tại (xác nhận chính chủ)</label>
-                        <input
-                          type="password"
-                          placeholder="Nhập mật khẩu tài khoản hiện tại"
-                          value={pinCurrentPassword}
-                          onChange={(e) => setPinCurrentPassword(e.target.value)}
-                          disabled={savingPin}
-                        />
-                      </div>
+                    <div className="modal-subcard-box" style={{ marginTop: '10px' }}>
+                      {hasAccountPassword ? (
+                        <div className="form-group">
+                          <label>Mật khẩu hiện tại (xác nhận chính chủ)</label>
+                          <input
+                            type="password"
+                            placeholder="Nhập mật khẩu tài khoản hiện tại"
+                            value={pinCurrentPassword}
+                            onChange={(e) => setPinCurrentPassword(e.target.value)}
+                            disabled={savingPin}
+                          />
+                        </div>
+                      ) : (
+                        <div className="modal-muted-text" style={{ fontSize: '0.8rem', marginBottom: '10px', fontWeight: 600 }}>
+                          ✓ Tài khoản Google đã xác thực phiên đăng nhập — bạn có thể đặt Mã PIN 6 số trực tiếp mà không cần mật khẩu cũ.
+                        </div>
+                      )}
                       <div className="form-group">
                         <label>Mã PIN 6 số mới</label>
                         <input
@@ -1453,26 +1528,16 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 </div>
 
                 {/* 2. Bảo mật 2 lớp (Optional 2FA qua Email OTP) */}
-                <div style={{ paddingTop: '12px', borderTop: '1px dashed #cbd5e1' }}>
+                <div style={{ paddingTop: '12px', borderTop: '1px dashed rgba(148, 163, 184, 0.35)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
                     <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div className="modal-section-heading" style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <span>Bảo mật 2 lớp (Email OTP)</span>
-                        <span
-                          style={{
-                            fontSize: '0.74rem',
-                            fontWeight: 700,
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            background: user?.twoFactorEnabled ? '#ecfdf5' : '#f1f5f9',
-                            color: user?.twoFactorEnabled ? '#047857' : '#475569',
-                            border: user?.twoFactorEnabled ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
-                          }}
-                        >
+                        <span className={`modal-status-pill ${user?.twoFactorEnabled ? 'is-active' : ''}`}>
                           {user?.twoFactorEnabled ? 'Đang BẬT' : 'Đang TẮT'}
                         </span>
                       </div>
-                      <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '3px', lineHeight: 1.45 }}>
+                      <div className="modal-muted-text" style={{ fontSize: '0.78rem', marginTop: '3px', lineHeight: 1.45 }}>
                         {user?.email
                           ? `Khi bật, sau khi nhập Mật khẩu hoặc Mã PIN sẽ yêu cầu thêm mã OTP gửi về Email (${user.email}).`
                           : '⚠️ Cần liên kết địa chỉ Email ở phần trên để nhận mã OTP 2FA.'}
@@ -1489,8 +1554,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                         padding: '8px 14px',
                         borderRadius: '999px',
                         border: user?.twoFactorEnabled ? '1.5px solid #dc2626' : '1.5px solid #0d9488',
-                        background: user?.twoFactorEnabled ? '#fef2f2' : '#f0fdfa',
-                        color: user?.twoFactorEnabled ? '#b91c1c' : '#0f766e',
+                        background: user?.twoFactorEnabled ? 'rgba(220, 38, 38, 0.12)' : 'rgba(13, 148, 136, 0.12)',
+                        color: user?.twoFactorEnabled ? '#ef4444' : '#14b8a6',
                         fontSize: '0.82rem',
                         fontWeight: 700,
                         cursor: 'pointer',
@@ -1513,19 +1578,26 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   )}
 
                   {showTwoFactorConfirm && (
-                    <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #e2e8f0' }}>
-                      <div className="form-group">
-                        <label>
-                          Nhập Mật khẩu hiện tại để xác nhận {twoFactorTargetEnabled ? 'BẬT' : 'TẮT'} 2FA
-                        </label>
-                        <input
-                          type="password"
-                          placeholder="Nhập mật khẩu tài khoản hiện tại"
-                          value={twoFactorPassword}
-                          onChange={(e) => setTwoFactorPassword(e.target.value)}
-                          disabled={savingTwoFactor}
-                        />
-                      </div>
+                    <div className="modal-subcard-box" style={{ marginTop: '10px' }}>
+                      {hasAccountPassword ? (
+                        <div className="form-group">
+                          <label>
+                            Nhập Mật khẩu hiện tại để xác nhận {twoFactorTargetEnabled ? 'BẬT' : 'TẮT'} 2FA
+                          </label>
+                          <input
+                            type="password"
+                            placeholder="Nhập mật khẩu tài khoản hiện tại"
+                            value={twoFactorPassword}
+                            onChange={(e) => setTwoFactorPassword(e.target.value)}
+                            disabled={savingTwoFactor}
+                          />
+                        </div>
+                      ) : (
+                        <div className="modal-muted-text" style={{ fontSize: '0.82rem', marginBottom: '8px', fontWeight: 600 }}>
+                          ✓ Xác nhận trực tiếp bằng phiên đăng nhập Google để{' '}
+                          <strong>{twoFactorTargetEnabled ? 'BẬT' : 'TẮT'}</strong> Bảo mật 2 lớp (Email OTP).
+                        </div>
+                      )}
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
                         <button
                           type="button"
@@ -1542,21 +1614,14 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                         </button>
                         <button
                           type="button"
+                          className="page-btn"
                           disabled={savingTwoFactor}
                           onClick={() => {
                             setShowTwoFactorConfirm(false);
                             setTwoFactorPassword('');
                             setTwoFactorErrorMsg('');
                           }}
-                          style={{
-                            padding: '10px 14px',
-                            borderRadius: '10px',
-                            border: '1px solid #cbd5e1',
-                            background: '#f8fafc',
-                            color: '#334155',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
+                          style={{ padding: '10px 14px', borderRadius: '10px', fontWeight: 600 }}
                         >
                           Hủy
                         </button>
@@ -1582,34 +1647,19 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 gap: '12px',
               }}>
                 <div>
-                  <div style={{ fontWeight: 700, color: '#b91c1c', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ fontWeight: 700, color: '#ef4444', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <span>🛡️</span> Phiên đăng nhập & Bảo mật
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '3px' }}>
-                    Đang đăng nhập: <strong style={{ color: '#1e293b' }}>{user?.email || user?.name}</strong> • Phiên bản: <span style={{ padding: '1px 6px', borderRadius: '4px', background: '#fee2e2', color: '#991b1b', fontWeight: 700 }}>v{user?.tokenVersion !== undefined ? user.tokenVersion : 0}</span>
+                  <div className="modal-muted-text" style={{ fontSize: '0.78rem', marginTop: '3px' }}>
+                    Đang đăng nhập: <strong className="modal-section-heading">{user?.email || user?.name}</strong> • Phiên bản: <span style={{ padding: '1px 6px', borderRadius: '4px', background: '#fee2e2', color: '#991b1b', fontWeight: 700 }}>v{user?.tokenVersion !== undefined ? user.tokenVersion : 0}</span>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
+                    className="profile-danger-outline-btn"
                     onClick={handleLogout}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 14px',
-                      borderRadius: '8px',
-                      background: '#ffffff',
-                      color: '#dc2626',
-                      border: '1px solid #fca5a5',
-                      fontWeight: 600,
-                      fontSize: '0.82rem',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease',
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = '#fef2f2'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
                     title="Đăng xuất khỏi thiết bị này"
                   >
                     <span>🚪</span>
@@ -1672,27 +1722,15 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
             return (
               <div>
                 {/* Tùy chỉnh nhanh Chế độ Ngày / Đêm & Âm thanh thao tác */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '18px' }}>
-                  <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px', marginBottom: '18px' }}>
+                  <div className="modal-surface-box" style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0', minWidth: 0 }}>
+                    <label className="modal-section-heading" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '8px' }}>
                       🌓 Chế độ Hiển thị (Theme):
                     </label>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         type="button"
-                        style={{
-                          flex: 1,
-                          padding: '7px 8px',
-                          fontSize: '0.82rem',
-                          borderRadius: '8px',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          border: '1px solid',
-                          background: themeMode === 'light' ? '#0d9488' : '#ffffff',
-                          color: themeMode === 'light' ? '#ffffff' : '#334155',
-                          borderColor: themeMode === 'light' ? '#0d9488' : '#cbd5e1',
-                          transition: 'all 0.2s',
-                        }}
+                        className={`profile-segment-btn${themeMode === 'light' ? ' is-teal' : ''}`}
                         onClick={() => {
                           applyTheme('light');
                           setThemeMode('light');
@@ -1702,19 +1740,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                       </button>
                       <button
                         type="button"
-                        style={{
-                          flex: 1,
-                          padding: '7px 8px',
-                          fontSize: '0.82rem',
-                          borderRadius: '8px',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          border: '1px solid',
-                          background: themeMode === 'dark' ? '#1e293b' : '#ffffff',
-                          color: themeMode === 'dark' ? '#ffffff' : '#334155',
-                          borderColor: themeMode === 'dark' ? '#1e293b' : '#cbd5e1',
-                          transition: 'all 0.2s',
-                        }}
+                        className={`profile-segment-btn${themeMode === 'dark' ? ' is-slate' : ''}`}
                         onClick={() => {
                           applyTheme('dark');
                           setThemeMode('dark');
@@ -1725,26 +1751,14 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                     </div>
                   </div>
 
-                  <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                  <div className="modal-surface-box" style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0', minWidth: 0 }}>
+                    <label className="modal-section-heading" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '8px' }}>
                       🔊 Âm thanh chuột (Clik-clak):
                     </label>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         type="button"
-                        style={{
-                          flex: 1,
-                          padding: '7px 8px',
-                          fontSize: '0.82rem',
-                          borderRadius: '8px',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          border: '1px solid',
-                          background: soundEnabled ? '#0d9488' : '#ffffff',
-                          color: soundEnabled ? '#ffffff' : '#334155',
-                          borderColor: soundEnabled ? '#0d9488' : '#cbd5e1',
-                          transition: 'all 0.2s',
-                        }}
+                        className={`profile-segment-btn${soundEnabled ? ' is-teal' : ''}`}
                         onClick={() => {
                           if (!soundEnabled) toggleSound();
                           setSoundEnabled(true);
@@ -1754,19 +1768,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                       </button>
                       <button
                         type="button"
-                        style={{
-                          flex: 1,
-                          padding: '7px 8px',
-                          fontSize: '0.82rem',
-                          borderRadius: '8px',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          border: '1px solid',
-                          background: !soundEnabled ? '#64748b' : '#ffffff',
-                          color: !soundEnabled ? '#ffffff' : '#334155',
-                          borderColor: !soundEnabled ? '#64748b' : '#cbd5e1',
-                          transition: 'all 0.2s',
-                        }}
+                        className={`profile-segment-btn${!soundEnabled ? ' is-muted' : ''}`}
                         onClick={() => {
                           if (soundEnabled) toggleSound();
                           setSoundEnabled(false);
@@ -1882,26 +1884,22 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
                 {/* 1. Chọn Khung Đại Diện (Avatar Frame) */}
                 <div className="form-group">
-                  <label style={{ fontWeight: 700, color: '#1e293b', marginBottom: '8px', display: 'block' }}>
+                  <label className="modal-section-heading" style={{ fontWeight: 700, marginBottom: '8px', display: 'block' }}>
                     1. Chọn Khung Đại Diện (Avatar Frame):
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: '10px' }}>
                     {FRAME_OPTIONS.map((f) => {
                       const isSelected = formData.customLayout.frameStyle === f.id;
                       return (
                         <div
                           key={f.id}
                           onClick={() => handleLayoutChange('frameStyle', f.id)}
+                          className={`profile-choice-tile${isSelected ? ' is-selected' : ''}`}
                           style={{
-                            padding: '10px 12px',
-                            borderRadius: '8px',
-                            border: isSelected ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                            background: isSelected ? 'rgba(13, 148, 136, 0.08)' : '#ffffff',
-                            cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '10px',
-                            transition: 'all 0.2s',
+                            minWidth: 0,
                           }}
                         >
                           <div
@@ -1914,9 +1912,9 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                               flexShrink: 0,
                             }}
                           />
-                          <div>
-                            <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>{f.name}</div>
-                            <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{f.desc}</div>
+                          <div style={{ minWidth: 0 }}>
+                            <div className="profile-choice-title">{f.name}</div>
+                            <div className="profile-choice-desc">{f.desc}</div>
                           </div>
                         </div>
                       );
@@ -1926,24 +1924,18 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
                 {/* 2. Chọn Theme / Màu Nền Giao Diện */}
                 <div className="form-group" style={{ marginTop: '20px' }}>
-                  <label style={{ fontWeight: 700, color: '#1e293b', marginBottom: '8px', display: 'block' }}>
+                  <label className="modal-section-heading" style={{ fontWeight: 700, marginBottom: '8px', display: 'block' }}>
                     2. Chọn Theme & Màu Sắc Nền Giao Diện:
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: '10px' }}>
                     {THEME_OPTIONS.map((t) => {
                       const isSelected = formData.customLayout.theme === t.id;
                       return (
                         <div
                           key={t.id}
                           onClick={() => handleLayoutChange('theme', t.id)}
-                          style={{
-                            padding: '12px',
-                            borderRadius: '8px',
-                            border: isSelected ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                            background: isSelected ? 'rgba(13, 148, 136, 0.08)' : '#ffffff',
-                            cursor: 'pointer',
-                            transition: 'all 0.2s',
-                          }}
+                          className={`profile-choice-tile${isSelected ? ' is-selected' : ''}`}
+                          style={{ padding: '12px', minWidth: 0 }}
                         >
                           <div
                             style={{
@@ -1954,8 +1946,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                               border: '1px solid rgba(0,0,0,0.1)',
                             }}
                           />
-                          <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0f172a' }}>{t.name}</div>
-                          <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{t.desc}</div>
+                          <div className="profile-choice-title" style={{ fontSize: '0.86rem' }}>{t.name}</div>
+                          <div className="profile-choice-desc">{t.desc}</div>
                         </div>
                       );
                     })}
@@ -1963,11 +1955,11 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
                   {/* Nếu chọn Tự Chọn (Custom Color) */}
                   {formData.customLayout.theme === 'custom' && (
-                    <div style={{ marginTop: '12px', padding: '12px', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
-                      <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '6px' }}>
+                    <div className="modal-subcard-box" style={{ marginTop: '12px', padding: '12px', borderRadius: '8px', borderStyle: 'dashed' }}>
+                      <label className="modal-section-heading" style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
                         Chọn màu sắc nền tùy ý của bạn:
                       </label>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                         <input
                           type="color"
                           value={formData.customLayout.bgColor || '#f8fafc'}
@@ -1979,7 +1971,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                           placeholder="Mã màu HEX hoặc Gradient (ví dụ: #1e293b)"
                           value={formData.customLayout.bgColor || ''}
                           onChange={(e) => handleLayoutChange('bgColor', e.target.value)}
-                          style={{ flex: 1, padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                          style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
                         />
                       </div>
                     </div>
@@ -1988,8 +1980,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
                 {/* 3. Hình Nền Bìa Giao Diện (Wallpaper / Cover Background) */}
                 <div className="form-group" style={{ marginTop: '22px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <label style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.9rem', margin: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                    <label className="modal-section-heading" style={{ fontWeight: 700, fontSize: '0.9rem', margin: 0 }}>
                       3. Hình Nền Bìa Giao Diện (Wallpaper / Cover Background):
                     </label>
                     {formData.customLayout.bgImage && (
@@ -2011,12 +2003,12 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                     )}
                   </div>
 
-                  <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '10px' }}>
+                  <div className="modal-muted-text" style={{ fontSize: '0.78rem', marginBottom: '10px' }}>
                     Chèn ảnh bìa làm hình nền toàn bộ trang cá nhân & bố cục nền (hiển thị trực tiếp ở khung xem trước phía trên):
                   </div>
 
                   {/* Wallpaper presets */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px', marginBottom: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(96px, 100%), 1fr))', gap: '8px', marginBottom: '10px' }}>
                     {WALLPAPER_PRESETS.map((wp) => {
                       const isSelected = formData.customLayout.bgImage === wp.url;
                       return (
@@ -2048,13 +2040,13 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   </div>
 
                   {/* Custom Wallpaper input and file upload */}
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <input
                       type="url"
                       placeholder="Hoặc dán URL hình nền bạn thích (https://...)"
                       value={formData.customLayout.bgImage || ''}
                       onChange={(e) => handleLayoutChange('bgImage', e.target.value)}
-                      style={{ flex: 1, padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
+                      style={{ flex: '1 1 220px', minWidth: 0, padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
                     />
                     <button
                       type="button"
@@ -2077,27 +2069,21 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
                 {/* 4. Hiệu Ứng Chuyển Động Linh Động Trên Trang */}
                 <div className="form-group" style={{ marginTop: '22px' }}>
-                  <label style={{ fontWeight: 700, color: '#1e293b', marginBottom: '8px', display: 'block' }}>
+                  <label className="modal-section-heading" style={{ fontWeight: 700, marginBottom: '8px', display: 'block' }}>
                     4. Hiệu Ứng Chuyển Động Nền Linh Động (Ambient Motion):
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: '10px' }}>
                     {AMBIENT_OPTIONS.map((a) => {
                       const isSelected = formData.customLayout.ambientEffect === a.id;
                       return (
                         <div
                           key={a.id}
                           onClick={() => handleLayoutChange('ambientEffect', a.id)}
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: '8px',
-                            border: isSelected ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                            background: isSelected ? 'rgba(13, 148, 136, 0.08)' : '#ffffff',
-                            cursor: 'pointer',
-                            transition: 'all 0.2s',
-                          }}
+                          className={`profile-choice-tile${isSelected ? ' is-selected' : ''}`}
+                          style={{ minWidth: 0 }}
                         >
-                          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>{a.name}</div>
-                          <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{a.desc}</div>
+                          <div className="profile-choice-title">{a.name}</div>
+                          <div className="profile-choice-desc">{a.desc}</div>
                         </div>
                       );
                     })}
@@ -2114,6 +2100,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
             <div className="music-tab-content">
               {/* Toggle Bật/Tắt Nhạc Nền */}
               <div
+                className="modal-surface-box"
                 style={{
                   background: '#f8fafc',
                   padding: '14px 16px',
@@ -2123,17 +2110,18 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: '12px',
                 }}
               >
-                <div>
-                  <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.95rem' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="modal-section-heading" style={{ fontWeight: 700, fontSize: '0.95rem' }}>
                     🎵 Phát nhạc nền khi người khác xem trang cá nhân
                   </div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '2px' }}>
+                  <div className="modal-muted-text" style={{ fontSize: '0.8rem', marginTop: '2px' }}>
                     Cho phép bạn bè và khách ghé thăm được lắng nghe giai điệu yêu thích của bạn.
                   </div>
                 </div>
-                <label className="switch-toggle" style={{ cursor: 'pointer' }}>
+                <label className="switch-toggle" style={{ cursor: 'pointer', flexShrink: 0 }}>
                   <input
                     type="checkbox"
                     checked={formData.profileMusic.enabled}
@@ -2147,22 +2135,18 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 <>
                   {/* Chọn loại nguồn nhạc */}
                   <div style={{ marginBottom: '16px' }}>
-                    <label style={{ fontWeight: 700, color: '#1e293b', marginBottom: '8px', display: 'block', fontSize: '0.88rem' }}>
+                    <label className="modal-section-heading" style={{ fontWeight: 700, marginBottom: '8px', display: 'block', fontSize: '0.88rem' }}>
                       Nguồn bài hát:
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: '10px' }}>
                       <button
                         type="button"
                         onClick={() => handleMusicChange('sourceType', 'preset')}
+                        className={`profile-choice-tile profile-choice-title${formData.profileMusic.sourceType === 'preset' ? ' is-selected' : ''}`}
                         style={{
                           padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: formData.profileMusic.sourceType === 'preset' ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                          background: formData.profileMusic.sourceType === 'preset' ? 'rgba(13, 148, 136, 0.08)' : '#ffffff',
                           fontWeight: 600,
                           fontSize: '0.86rem',
-                          color: '#0f172a',
-                          cursor: 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           gap: '8px',
@@ -2176,15 +2160,11 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                       <button
                         type="button"
                         onClick={() => handleMusicChange('sourceType', 'custom')}
+                        className={`profile-choice-tile profile-choice-title${formData.profileMusic.sourceType !== 'preset' ? ' is-selected' : ''}`}
                         style={{
                           padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: formData.profileMusic.sourceType !== 'preset' ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                          background: formData.profileMusic.sourceType !== 'preset' ? 'rgba(13, 148, 136, 0.08)' : '#ffffff',
                           fontWeight: 600,
                           fontSize: '0.86rem',
-                          color: '#0f172a',
-                          cursor: 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           gap: '8px',
@@ -2200,7 +2180,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   {/* 1. Chọn từ Preset có sẵn */}
                   {formData.profileMusic.sourceType === 'preset' && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
-                      <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 600 }}>
+                      <span className="modal-muted-text" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
                         5 Giai điệu thư giãn & xoa dịu tâm trí độc quyền:
                       </span>
                       {MUSIC_PRESETS.map((preset) => {
@@ -2210,30 +2190,28 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                         return (
                           <div
                             key={preset.id}
+                            className={`profile-choice-tile${isSelected ? ' is-selected' : ''}`}
                             style={{
                               padding: '12px 14px',
                               borderRadius: '10px',
-                              border: isSelected ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                              background: isSelected ? 'rgba(13, 148, 136, 0.06)' : '#ffffff',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
+                              flexWrap: 'wrap',
                               gap: '12px',
-                              cursor: 'pointer',
-                              transition: 'all 0.2s ease',
                             }}
                             onClick={() => handleSelectPreset(preset)}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: '1 1 200px', minWidth: 0 }}>
                               <span style={{ fontSize: '1.6rem', flexShrink: 0 }}>{preset.icon}</span>
                               <div style={{ minWidth: 0 }}>
-                                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                <div className="profile-choice-title" style={{ fontWeight: 700, fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                   {preset.title}
                                 </div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                                <div className="profile-choice-desc" style={{ fontSize: '0.78rem' }}>
                                   {preset.artist} • <span style={{ color: '#0d9488', fontWeight: 500 }}>{preset.genre}</span>
                                 </div>
-                                <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '2px' }}>
+                                <div className="modal-muted-text" style={{ fontSize: '0.74rem', marginTop: '2px' }}>
                                   {preset.description}
                                 </div>
                               </div>
@@ -2274,10 +2252,10 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
                   {/* 2. Dán Link Tuỳ Chọn: YouTube / Spotify / TikTok / MP3 */}
                   {formData.profileMusic.sourceType !== 'preset' && (
-                    <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
+                    <div className="modal-surface-box" style={{ background: '#f8fafc', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
                       <div className="form-group" style={{ marginBottom: '14px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
-                          <label style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.88rem', margin: 0 }}>
+                          <label className="modal-section-heading" style={{ fontWeight: 700, fontSize: '0.88rem', margin: 0 }}>
                             🔗 Đường dẫn nhạc (YouTube, Spotify, TikTok Sound hoặc MP3):
                           </label>
                           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -2293,7 +2271,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', gap: '8px' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                           <input
                             type="url"
                             placeholder="Dán link bài hát YouTube, Spotify, TikTok Sound hoặc file MP3..."
@@ -2304,7 +2282,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                               if (pastedText) triggerAutoDetectMusic(pastedText);
                             }}
                             style={{
-                              flex: 1,
+                              flex: '1 1 220px',
+                              minWidth: 0,
                               padding: '10px 12px',
                               borderRadius: '8px',
                               border: '1px solid #cbd5e1',
@@ -2343,14 +2322,9 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
 
                         {detectedMusicInfo && !detectingMusic && (
                           <div
+                            className="modal-verified-banner"
                             style={{
-                              fontSize: '0.8rem',
-                              color: '#065f46',
                               marginTop: '8px',
-                              background: '#ecfdf5',
-                              padding: '8px 12px',
-                              borderRadius: '8px',
-                              border: '1px solid #a7f3d0',
                               display: 'flex',
                               alignItems: 'center',
                               gap: '10px',
@@ -2363,49 +2337,49 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                                 style={{ width: '38px', height: '38px', borderRadius: '4px', objectFit: 'cover' }}
                               />
                             )}
-                            <div>
+                            <div style={{ minWidth: 0 }}>
                               <div>
                                 ✓ Đã tự động nhận diện: <strong>{detectedMusicInfo.title}</strong>
                               </div>
-                              <div style={{ fontSize: '0.74rem', color: '#047857' }}>
+                              <div className="modal-verified-banner-sub">
                                 Nghệ sĩ / Kênh: <strong>{detectedMusicInfo.artist}</strong> ({detectedMusicInfo.provider?.toUpperCase()})
                               </div>
                             </div>
                           </div>
                         )}
 
-                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '6px' }}>
+                        <div className="modal-muted-text" style={{ fontSize: '0.75rem', marginTop: '6px' }}>
                           💡 Mẹo: Khi dán bất kỳ link bài hát YouTube, Spotify hay TikTok nào, hệ thống sẽ tự động quét và điền tên bài hát cùng tên nghệ sĩ / chủ kênh cho bạn!
                         </div>
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                        <div className="form-group">
-                          <label style={{ fontWeight: 600, fontSize: '0.82rem' }}>Tên bài hát hiển thị</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '10px' }}>
+                        <div className="form-group" style={{ minWidth: 0 }}>
+                          <label className="modal-section-heading" style={{ fontWeight: 600, fontSize: '0.82rem' }}>Tên bài hát hiển thị</label>
                           <input
                             type="text"
                             placeholder="Ví dụ: Rock You Like A Hurricane"
                             value={formData.profileMusic.title}
                             onChange={(e) => handleMusicChange('title', e.target.value)}
-                            style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
+                            style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', boxSizing: 'border-box' }}
                           />
                         </div>
-                        <div className="form-group">
-                          <label style={{ fontWeight: 600, fontSize: '0.82rem' }}>Ca sĩ / Nghệ sĩ / Chủ kênh</label>
+                        <div className="form-group" style={{ minWidth: 0 }}>
+                          <label className="modal-section-heading" style={{ fontWeight: 600, fontSize: '0.82rem' }}>Ca sĩ / Nghệ sĩ / Chủ kênh</label>
                           <input
                             type="text"
                             placeholder="Ví dụ: Scorpions"
                             value={formData.profileMusic.artist}
                             onChange={(e) => handleMusicChange('artist', e.target.value)}
-                            style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
+                            style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', boxSizing: 'border-box' }}
                           />
                         </div>
                       </div>
 
                       {/* Mức âm lượng mặc định an toàn */}
-                      <div style={{ marginTop: '12px', padding: '10px 12px', background: '#f1f5f9', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                          <label style={{ fontWeight: 600, fontSize: '0.82rem', color: '#1e293b', margin: 0 }}>
+                      <div className="modal-subcard-box" style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
+                          <label className="modal-section-heading" style={{ fontWeight: 600, fontSize: '0.82rem', margin: 0 }}>
                             🔊 Mức âm lượng phát khi người khác vào trang:
                           </label>
                           <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary-color)' }}>
@@ -2425,7 +2399,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                           />
                           <span style={{ fontSize: '0.85rem' }}>🔊</span>
                         </div>
-                        <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '4px' }}>
+                        <div className="modal-muted-text" style={{ fontSize: '0.74rem', marginTop: '4px' }}>
                           🛡️ Mức an toàn khuyên dùng: 30% - 40% để tránh nổ tai và làm người xem giật mình.
                         </div>
                       </div>
@@ -2435,78 +2409,68 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                   {/* ========================================================
                       TÙY CHỈNH CHẤT LƯỢNG ÂM THANH & BỘ LỌC ÂM SẮC
                      ======================================================== */}
-                  <div style={{ marginTop: '18px', padding: '16px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <label style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.88rem', margin: 0 }}>
+                  <div className="modal-surface-box" style={{ marginTop: '18px', padding: '16px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                      <label className="modal-section-heading" style={{ fontWeight: 700, fontSize: '0.88rem', margin: 0 }}>
                         🎚️ 1. Mức Chất Lượng Âm Thanh (Audio Quality):
                       </label>
-                      <span style={{ fontSize: '0.74rem', background: 'rgba(13, 148, 136, 0.1)', color: '#0d9488', padding: '2px 8px', borderRadius: '10px', fontWeight: 700 }}>
+                      <span style={{ fontSize: '0.74rem', background: 'rgba(13, 148, 136, 0.14)', color: '#0d9488', padding: '2px 8px', borderRadius: '10px', fontWeight: 700 }}>
                         {AUDIO_QUALITY_OPTIONS.find((q) => q.id === formData.profileMusic.audioQuality)?.badge || 'HD 256k'}
                       </span>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '16px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(155px, 100%), 1fr))', gap: '8px', marginBottom: '16px' }}>
                       {AUDIO_QUALITY_OPTIONS.map((q) => {
                         const isSelected = (formData.profileMusic.audioQuality || 'high') === q.id;
                         return (
                           <div
                             key={q.id}
                             onClick={() => handleMusicChange('audioQuality', q.id)}
-                            style={{
-                              padding: '10px',
-                              borderRadius: '8px',
-                              border: isSelected ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                              background: isSelected ? 'rgba(13, 148, 136, 0.08)' : '#ffffff',
-                              cursor: 'pointer',
-                              transition: 'all 0.2s',
-                            }}
+                            className={`profile-choice-tile${isSelected ? ' is-selected' : ''}`}
+                            style={{ minWidth: 0 }}
                           >
-                            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>{q.name}</div>
-                            <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '3px', lineHeight: 1.3 }}>{q.desc}</div>
+                            <div className="profile-choice-title" style={{ fontSize: '0.82rem' }}>{q.name}</div>
+                            <div className="profile-choice-desc" style={{ fontSize: '0.72rem', marginTop: '3px', lineHeight: 1.3 }}>{q.desc}</div>
                           </div>
                         );
                       })}
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <label style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.88rem', margin: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                      <label className="modal-section-heading" style={{ fontWeight: 700, fontSize: '0.88rem', margin: 0 }}>
                         🎼 2. Chế Độ Âm Sắc & Bộ Lọc Equalizer (Sound Tone Profile):
                       </label>
-                      <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                      <span className="modal-muted-text" style={{ fontSize: '0.74rem' }}>
                         Tạo gu âm nhạc riêng biệt cho bạn
                       </span>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '8px' }}>
                       {AUDIO_PROFILE_OPTIONS.map((p) => {
                         const isSelected = (formData.profileMusic.audioProfile || 'balanced') === p.id;
                         return (
                           <div
                             key={p.id}
                             onClick={() => handleMusicChange('audioProfile', p.id)}
+                            className={`profile-choice-tile${isSelected ? ' is-selected' : ''}`}
                             style={{
-                              padding: '10px 12px',
-                              borderRadius: '8px',
-                              border: isSelected ? '2px solid var(--primary-color)' : '1px solid #cbd5e1',
-                              background: isSelected ? 'rgba(13, 148, 136, 0.08)' : '#ffffff',
-                              cursor: 'pointer',
                               display: 'flex',
                               alignItems: 'center',
                               gap: '10px',
-                              transition: 'all 0.2s',
+                              minWidth: 0,
                             }}
                           >
-                            <span style={{ fontSize: '1.4rem' }}>{p.icon}</span>
-                            <div>
-                              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>{p.name}</div>
-                              <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{p.desc}</div>
+                            <span style={{ fontSize: '1.4rem', flexShrink: 0 }}>{p.icon}</span>
+                            <div style={{ minWidth: 0 }}>
+                              <div className="profile-choice-title">{p.name}</div>
+                              <div className="profile-choice-desc" style={{ fontSize: '0.72rem' }}>{p.desc}</div>
                             </div>
                           </div>
                         );
                       })}
                     </div>
 
-                    <div style={{ fontSize: '0.74rem', color: '#059669', background: '#ecfdf5', padding: '6px 10px', borderRadius: '6px', marginTop: '12px', border: '1px solid #a7f3d0' }}>
+                    <div className="modal-verified-banner" style={{ fontSize: '0.74rem', padding: '6px 10px', borderRadius: '6px', marginTop: '12px' }}>
                       ✓ Khách ghé thăm trang cá nhân của bạn sẽ thưởng thức âm nhạc theo chuẩn chất lượng và âm sắc bạn vừa thiết lập.
                     </div>
                   </div>
@@ -2519,6 +2483,7 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
             gap: '12px',
             marginTop: '22px',
             paddingTop: '16px',
@@ -2527,29 +2492,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
             {/* Nút Đăng xuất tiện lợi ở góc dưới modal Cài đặt tài khoản */}
             <button
               type="button"
+              className="profile-danger-soft-btn"
               onClick={handleLogout}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 16px',
-                borderRadius: '8px',
-                border: '1px solid #fecaca',
-                background: '#fff1f2',
-                color: '#e11d48',
-                fontWeight: 600,
-                fontSize: '0.84rem',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = '#ffe4e6';
-                e.currentTarget.style.borderColor = '#fda4af';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = '#fff1f2';
-                e.currentTarget.style.borderColor = '#fecaca';
-              }}
               title="Đăng xuất khỏi tài khoản trên thiết bị này"
             >
               <span style={{ fontSize: '1rem' }}>🚪</span>
@@ -2679,34 +2623,10 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
                 <button
                   type="button"
                   disabled={isLoggingOutAll}
+                  className="logout-cancel-btn"
                   onClick={() => {
                     if (playClickSound) playClickSound();
                     setIsLogoutConfirmOpen(false);
-                  }}
-                  style={{
-                    flex: 1,
-                    padding: '11px 18px',
-                    borderRadius: '12px',
-                    border: '1.5px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: '#475569',
-                    fontWeight: 700,
-                    fontSize: '0.88rem',
-                    cursor: isLoggingOutAll ? 'not-allowed' : 'pointer',
-                    opacity: isLoggingOutAll ? 0.6 : 1,
-                    transition: 'all 0.18s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isLoggingOutAll) {
-                      e.currentTarget.style.background = '#f1f5f9';
-                      e.currentTarget.style.borderColor = '#94a3b8';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isLoggingOutAll) {
-                      e.currentTarget.style.background = '#ffffff';
-                      e.currentTarget.style.borderColor = '#cbd5e1';
-                    }
                   }}
                 >
                   Hủy bỏ
@@ -2802,4 +2722,8 @@ export const EditProfileModal = ({ isOpen, onClose, initialTab }) => {
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };

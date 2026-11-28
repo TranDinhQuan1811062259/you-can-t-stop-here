@@ -385,6 +385,16 @@ export const AuthProvider = ({ children }) => {
     return res;
   };
 
+  const setAccountPassword = async (payload) => {
+    const res = await authService.setAccountPassword(payload);
+    if (res?.data?.token) {
+      applyAuthenticatedSession(res.data);
+    } else if (res?.data) {
+      applyAuthenticatedSession(res.data);
+    }
+    return res;
+  };
+
   const changePassword = async (payload) => {
     const res = await authService.changePassword(payload);
     if (res?.data?.token) {
@@ -497,6 +507,7 @@ export const AuthProvider = ({ children }) => {
         recoveryLookup,
         submitRecoveryRequest,
         updateSecurityQuestions,
+        setAccountPassword,
         changePassword,
         socialLogin,
         loginWithGoogle,

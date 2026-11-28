@@ -25,6 +25,7 @@ import {
   logoutAll,
   updateSecurityQuestions,
   changePassword,
+  setAccountPassword,
   recoveryLookup,
   submitRecoveryRequest,
   getRecoveryVerifyDetails,
@@ -92,6 +93,7 @@ router.put('/profile', protect, updateProfile);
 router.put('/security-questions', protect, updateSecurityQuestions);
 router.put('/pin', protect, authLimiter, setQuickPin);
 router.put('/2fa', protect, authLimiter, toggleTwoFactor);
+router.post('/set-password', protect, authLimiter, setAccountPassword);
 router.post('/change-password', protect, changePassword);
 router.get('/user/:id', optionalProtect, getUserProfile);
 

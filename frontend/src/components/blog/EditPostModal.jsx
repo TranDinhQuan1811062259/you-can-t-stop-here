@@ -238,11 +238,37 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
     setFormData((prev) => ({ ...prev, coverImage: '' }));
   };
 
-  const handleCoverCameraCaptured = (media) => {
-    if (media?.dataUrl) {
-      setFormData((prev) => ({ ...prev, coverImage: media.dataUrl }));
-    }
+  const handleCoverCameraCaptured = async (media) => {
     setIsCoverCameraOpen(false);
+    if (!media) return;
+
+    let file = media.file;
+    if (!file && media.dataUrl) {
+      try {
+        const blob = await fetch(media.dataUrl).then((r) => r.blob());
+        file = new File([blob], `camera-media-${Date.now()}.${media.type === 'video' ? 'webm' : 'jpg'}`, {
+          type: blob.type || (media.type === 'video' ? 'video/webm' : 'image/jpeg'),
+        });
+      } catch (_) {}
+    }
+
+    if (!file) return;
+    setUploadingCover(true);
+    try {
+      const targetFile =
+        media.type === 'image'
+          ? await compressImageFile(file, { maxWidth: 1600, maxHeight: 1600, maxSizeBytes: 800 * 1024 })
+          : file;
+      const result = await uploadService.uploadMedia(targetFile);
+      const remoteUrl = result?.secure_url || result?.url;
+      if (remoteUrl) {
+        setFormData((prev) => ({ ...prev, coverImage: remoteUrl }));
+      }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể tải tệp từ Camera lên máy chủ.');
+    } finally {
+      setUploadingCover(false);
+    }
   };
 
   const handleSubmit = async (e) => {

@@ -251,13 +251,13 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
         )}
       </div>
 
-      <p style={{ margin: '0 0 14px', fontSize: '0.82rem', color: '#64748b', lineHeight: 1.5 }}>
+      <p className="modal-muted-text" style={{ margin: '0 0 14px', fontSize: '0.82rem', lineHeight: 1.5 }}>
         Tạo nên một không gian riêng cho bài viết của bạn! Khi người khác đọc bài, họ sẽ được đắm chìm vào âm thanh đặc trưng (tiếng gió ma mị, mưa rả rích, nhịp tim drama, suối reo...) và màu nền độc đáo chứ không bị nhàm chán.
       </p>
 
       {/* 1. CHỌN KHÔNG GIAN CẢM XÚC (THEME) */}
       <div style={{ marginBottom: '14px' }}>
-        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '8px' }}>
+        <span className="modal-section-heading" style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '8px' }}>
           1. Chọn Vibe / Không Gian Cảm Xúc:
         </span>
         <div
@@ -273,13 +273,14 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
               <button
                 key={thm.id}
                 type="button"
+                className={`atmosphere-choice-btn ${isSelected ? 'is-selected' : ''}`}
                 onClick={() => handleThemeSelect(thm.id)}
                 style={{
                   padding: '9px 10px',
                   borderRadius: '10px',
-                  border: isSelected ? `2px solid ${thm.accentColor}` : '1.5px solid #e2e8f0',
-                  background: isSelected ? `${thm.accentColor}12` : '#ffffff',
-                  color: isSelected ? thm.accentColor : '#475569',
+                  border: isSelected ? `2px solid ${thm.accentColor}` : undefined,
+                  background: isSelected ? `${thm.accentColor}18` : undefined,
+                  color: isSelected ? thm.accentColor : undefined,
                   fontWeight: isSelected ? 700 : 500,
                   cursor: 'pointer',
                   fontSize: '0.82rem',
@@ -302,7 +303,7 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
 
       {/* 2. CHỌN NỀN & MÀU SẮC ĐẶC TRƯNG */}
       <div style={{ marginBottom: '14px' }}>
-        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '8px' }}>
+        <span className="modal-section-heading" style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '8px' }}>
           2. Chọn Màu Nền & Background Preset:
         </span>
         <div
@@ -318,21 +319,22 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
               <button
                 key={preset.id}
                 type="button"
+                className={`atmosphere-choice-btn ${isSelected ? 'is-selected' : ''}`}
                 onClick={() => handleBgPresetChange(preset.id)}
                 style={{
                   padding: '7px 13px',
                   borderRadius: '20px',
                   border: isSelected
                     ? `2px solid ${preset.accentColor || '#0d9488'}`
-                    : '1.5px solid #e2e8f0',
-                  background: isSelected ? (preset.badgeBg || '#f0fdfa') : '#ffffff',
+                    : undefined,
+                  background: isSelected ? (preset.badgeBg || 'rgba(13, 148, 136, 0.14)') : undefined,
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '7px',
                   fontSize: '0.82rem',
                   fontWeight: isSelected ? 700 : 500,
-                  color: isSelected ? (preset.accentColor || '#0d9488') : '#334155',
+                  color: isSelected ? (preset.accentColor || '#0d9488') : undefined,
                   transition: 'all 0.15s ease',
                   boxShadow: isSelected
                     ? `0 3px 12px ${preset.accentColor || '#0d9488'}35`
@@ -362,12 +364,9 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
         {/* Khối Custom Color / Gradient khi chọn Custom */}
         {currentAtmosphere.bgPreset === 'custom' && (
           <div
+            className="modal-subcard-box"
             style={{
               marginTop: '10px',
-              padding: '10px 12px',
-              borderRadius: '8px',
-              background: '#f1f5f9',
-              border: '1px solid #cbd5e1',
               display: 'flex',
               flexWrap: 'wrap',
               gap: '12px',
@@ -375,7 +374,7 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <label style={{ fontSize: '0.78rem', fontWeight: 600, color: '#334155', margin: 0 }}>
+              <label style={{ fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>
                 Mã màu Hex:
               </label>
               <input
@@ -384,7 +383,7 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
                 onChange={(e) => handleCustomColorChange(e.target.value)}
                 style={{ width: '36px', height: '30px', padding: 0, border: 'none', cursor: 'pointer', borderRadius: '4px' }}
               />
-              <span style={{ fontSize: '0.76rem', fontFamily: 'monospace', color: '#64748b' }}>
+              <span className="modal-muted-text" style={{ fontSize: '0.76rem', fontFamily: 'monospace' }}>
                 {currentAtmosphere.customColor || '#1e293b'}
               </span>
             </div>
@@ -400,7 +399,6 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
                   fontSize: '0.78rem',
                   padding: '5px 8px',
                   borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
                   fontFamily: 'monospace',
                 }}
               />
@@ -411,7 +409,7 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
 
       {/* 3. CHỌN HIỆU ỨNG HẠT VISUAL (PARTICLES) */}
       <div style={{ marginBottom: '14px' }}>
-        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '8px' }}>
+        <span className="modal-section-heading" style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '8px' }}>
           3. Hiệu Ứng Hạt Trực Quan (Particle Overlay):
         </span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -421,13 +419,14 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
               <button
                 key={part.id}
                 type="button"
+                className={`atmosphere-choice-btn ${isSelected ? 'is-selected' : ''}`}
                 onClick={() => handleParticleChange(part.id)}
                 style={{
                   padding: '6px 12px',
                   borderRadius: '16px',
-                  border: isSelected ? '2px solid #0d9488' : '1px solid #cbd5e1',
-                  background: isSelected ? '#0d9488' : '#ffffff',
-                  color: isSelected ? '#ffffff' : '#475569',
+                  border: isSelected ? '2px solid #0d9488' : undefined,
+                  background: isSelected ? '#0d9488' : undefined,
+                  color: isSelected ? '#ffffff' : undefined,
                   fontSize: '0.78rem',
                   fontWeight: isSelected ? 700 : 500,
                   cursor: 'pointer',
@@ -447,7 +446,7 @@ export const PostAtmosphereSelector = ({ atmosphere, onChange }) => {
 
       {/* 4. LIVE MINIATURE PREVIEW KHUNG BÀI VIẾT */}
       <div>
-        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '6px' }}>
+        <span className="modal-section-heading" style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
           👁️ Xem Trước Giao Diện Bài Viết Của Bạn:
         </span>
         <div

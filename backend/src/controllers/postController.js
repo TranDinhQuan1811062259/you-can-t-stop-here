@@ -162,6 +162,103 @@ const resolveCategory = async (catInput) => {
   return { _id: String(catInput), name: 'Tâm sự & Đời Sống', slug: 'tam-su-doi-song-thuong-nhat', icon: '☕' };
 };
 
+const VALID_POST_TYPES = new Set(['article', 'photo', 'video']);
+
+const computeSafeReadingTime = ({ postType = 'article', title = '', summary = '', content = '', mediaUrls = [] } = {}) => {
+  const normalizedType = VALID_POST_TYPES.has(postType) ? postType : 'article';
+  if (normalizedType === 'video') return 2;
+  if (normalizedType === 'photo') {
+    const count = Array.isArray(mediaUrls) ? mediaUrls.length : 1;
+    return Math.max(1, count > 4 ? 2 : 1);
+  }
+  const combined = `${title} ${summary} ${content}`
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = combined ? combined.split(/\s+/).filter(Boolean).length : 0;
+  return Math.max(1, Math.ceil(words / 200));
+};
+
+const normalizeMongoPost = (dbP) => {
+  if (!dbP) return dbP;
+  const resolvedType = VALID_POST_TYPES.has(dbP.postType || dbP.type)
+    ? dbP.postType || dbP.type
+    : 'article';
+  const rawMedia = Array.isArray(dbP.mediaUrls) ? dbP.mediaUrls.filter(Boolean) : [];
+  const primaryMedia =
+    resolvedType === 'video'
+      ? (dbP.videoUrl || rawMedia[0] || dbP.coverImage || '').trim()
+      : (dbP.imageUrl || rawMedia[0] || dbP.coverImage || '').trim();
+  const normalizedMediaUrls =
+    rawMedia.length > 0 ? rawMedia : primaryMedia ? [primaryMedia] : [];
+  const rawReadTime = Number(dbP.readingTime);
+  const safeReadingTime =
+    Number.isFinite(rawReadTime) && rawReadTime >= 1
+      ? Math.max(1, Math.ceil(rawReadTime))
+      : computeSafeReadingTime({
+          postType: resolvedType,
+          title: dbP.title,
+          summary: dbP.summary,
+          content: dbP.content,
+          mediaUrls: normalizedMediaUrls,
+        });
+
+  return {
+    ...dbP,
+    postType: resolvedType,
+    type: resolvedType,
+    mediaUrls: normalizedMediaUrls,
+    imageUrl: dbP.imageUrl || (resolvedType === 'photo' ? primaryMedia : ''),
+    videoUrl: dbP.videoUrl || (resolvedType === 'video' ? primaryMedia : ''),
+    caption: dbP.caption || (resolvedType !== 'article' ? dbP.content || '' : ''),
+    readingTime: safeReadingTime,
+    author: dbP.user?.name ? dbP.user.name : sanitizeAuthorName(dbP),
+    authorJob: dbP.user?.jobTitle || dbP.authorJob,
+    authorAvatar: dbP.user?.avatar || dbP.authorAvatar || '',
+    authorStreakCount: dbP.user?.streakCount || dbP.authorStreakCount || 0,
+    views: getBufferedViews(dbP),
+  };
+};
+
+const resolveMongoCategoryId = async (categoryInput, resolvedMeta = {}) => {
+  const candidates = [];
+  if (typeof categoryInput === 'object' && categoryInput?._id) {
+    candidates.push(String(categoryInput._id));
+  } else if (typeof categoryInput === 'string' && categoryInput.trim()) {
+    candidates.push(categoryInput.trim());
+  }
+  if (resolvedMeta?._id) candidates.push(String(resolvedMeta._id));
+
+  for (const cand of candidates) {
+    if (/^[0-9a-fA-F]{24}$/.test(cand)) {
+      const exists = await Category.findById(cand).select('_id').lean();
+      if (exists?._id) return exists._id;
+    }
+  }
+
+  const slugCandidate = resolvedMeta?.slug || (typeof categoryInput === 'string' ? slugify(categoryInput) : '');
+  if (slugCandidate) {
+    const bySlug = await Category.findOne({ slug: slugCandidate }).select('_id').lean();
+    if (bySlug?._id) return bySlug._id;
+  }
+
+  if (resolvedMeta?.name) {
+    const byName = await Category.findOne({ name: resolvedMeta.name }).select('_id').lean();
+    if (byName?._id) return byName._id;
+  }
+
+  const anyCategory = await Category.findOne().sort({ createdAt: 1 }).select('_id').lean();
+  if (anyCategory?._id) return anyCategory._id;
+
+  const createdCat = await Category.create({
+    name: resolvedMeta?.name || 'Tâm Sự & Cảm Xúc',
+    slug: `${slugCandidate || 'tam-su-cam-xuc'}-${Date.now().toString(36)}`,
+    description: 'Danh mục cộng đồng Freedom Blog',
+    icon: resolvedMeta?.icon || '💬',
+  });
+  return createdCat._id;
+};
+
 /**
  * Lấy danh sách bài viết (100% dữ liệu thật từ MongoDB, tuyệt đối không trộn bài mẫu tĩnh)
  */
@@ -180,19 +277,12 @@ export const getPosts = async (req, res) => {
     }
 
     const dbPosts = await Post.find({ isPublished: true })
-      .populate('category', 'name slug')
+      .populate('category', 'name slug icon')
       .populate('user', 'name avatar jobTitle bio streakCount')
       .sort({ createdAt: -1 })
       .lean();
 
-    const allPosts = (dbPosts || []).map((dbP) => ({
-      ...dbP,
-      author: dbP.user?.name ? dbP.user.name : sanitizeAuthorName(dbP),
-      authorJob: dbP.user?.jobTitle || dbP.authorJob,
-      authorAvatar: dbP.user?.avatar || dbP.authorAvatar || '',
-      authorStreakCount: dbP.user?.streakCount || dbP.authorStreakCount || 0,
-      views: getBufferedViews(dbP),
-    }));
+    const allPosts = (dbPosts || []).map(normalizeMongoPost);
 
     let filtered = allPosts;
 
@@ -349,7 +439,7 @@ export const getPostBySlug = async (req, res) => {
     }
 
     const post = await Post.findOne({ slug, isPublished: true })
-      .populate('category', 'name slug description')
+      .populate('category', 'name slug icon description')
       .populate('user', 'name avatar jobTitle bio socialLinks streakCount')
       .lean();
 
@@ -359,12 +449,8 @@ export const getPostBySlug = async (req, res) => {
 
     const nextViews = (post.views || 0) + 1;
     const normalizedPost = {
-      ...post,
-      author: post.user?.name ? post.user.name : sanitizeAuthorName(post),
-      authorJob: post.user?.jobTitle || post.authorJob,
-      authorAvatar: post.user?.avatar || post.authorAvatar,
+      ...normalizeMongoPost(post),
       authorSocialLinks: post.user?.socialLinks || post.authorSocialLinks,
-      authorStreakCount: post.user?.streakCount || post.authorStreakCount || 0,
       views: nextViews,
     };
 
@@ -400,7 +486,7 @@ export const getPostById = async (req, res) => {
 
     const query = String(id).match(/^[0-9a-fA-F]{24}$/) ? { _id: id } : { slug: id };
     const post = await Post.findOne(query)
-      .populate('category', 'name slug')
+      .populate('category', 'name slug icon')
       .populate('user', 'name avatar jobTitle bio socialLinks streakCount')
       .lean();
 
@@ -410,10 +496,8 @@ export const getPostById = async (req, res) => {
 
     return sendSuccess(res, {
       data: {
-        ...post,
-        author: post.user?.name ? post.user.name : sanitizeAuthorName(post),
-        authorJob: post.user?.jobTitle || post.authorJob,
-        authorAvatar: post.user?.avatar || post.authorAvatar,
+        ...normalizeMongoPost(post),
+        authorSocialLinks: post.user?.socialLinks || post.authorSocialLinks,
       },
     });
   } catch (error) {
@@ -912,8 +996,12 @@ export const toggleReactionVisibility = async (req, res) => {
 export const createPost = async (req, res) => {
   try {
     const {
-      postType = 'article',
+      postType: rawPostType,
+      type: rawType,
       mediaUrls = [],
+      imageUrl = '',
+      videoUrl = '',
+      caption = '',
       title,
       summary,
       content,
@@ -931,11 +1019,33 @@ export const createPost = async (req, res) => {
       atmosphere,
     } = req.body;
 
-    let finalTitle = (title || '').trim();
-    let finalSummary = (summary || '').trim();
-    let finalContent = (content || '').trim();
-    let finalCoverImage = (coverImage || '').trim();
-    let finalMediaUrls = Array.isArray(mediaUrls) ? mediaUrls.filter(Boolean) : [];
+    const requestedType = rawPostType || rawType || 'article';
+    const postType = VALID_POST_TYPES.has(requestedType) ? requestedType : 'article';
+
+    let finalTitle = String(title || '').trim();
+    let finalSummary = String(summary || '').trim();
+    let finalContent = String(content || caption || '').trim();
+    let finalImageUrl = String(imageUrl || '').trim();
+    let finalVideoUrl = String(videoUrl || '').trim();
+    let finalCoverImage = String(coverImage || (postType === 'video' ? finalVideoUrl : finalImageUrl) || '').trim();
+    let finalMediaUrls = Array.isArray(mediaUrls)
+      ? mediaUrls.map((u) => String(u || '').trim()).filter(Boolean)
+      : [];
+
+    if (postType === 'photo' && finalImageUrl && !finalMediaUrls.includes(finalImageUrl)) {
+      finalMediaUrls.unshift(finalImageUrl);
+    }
+    if (postType === 'video' && finalVideoUrl && !finalMediaUrls.includes(finalVideoUrl)) {
+      finalMediaUrls.unshift(finalVideoUrl);
+    }
+
+    // Chặn tuyệt đối dữ liệu data:video base64 khổng lồ gửi nhầm vào body JSON thay vì upload Cloudinary
+    if (finalVideoUrl.startsWith('data:video') || finalCoverImage.startsWith('data:video') || finalMediaUrls.some((u) => String(u).startsWith('data:video'))) {
+      return sendError(res, {
+        message: 'Video cần được tải lên hệ thống lưu trữ đám mây (Cloudinary) trước khi đăng bài.',
+        status: 400,
+      });
+    }
 
     // Validation chặt chẽ theo từng định dạng bài viết
     if (postType === 'photo') {
@@ -960,6 +1070,12 @@ export const createPost = async (req, res) => {
       if (!finalCoverImage && finalMediaUrls.length > 0) {
         finalCoverImage = finalMediaUrls[0];
       }
+      if (!finalImageUrl) {
+        finalImageUrl = finalCoverImage || finalMediaUrls[0] || '';
+      }
+      if (finalImageUrl && finalMediaUrls.length === 0) {
+        finalMediaUrls = [finalImageUrl];
+      }
       if (!finalTitle) {
         finalTitle = finalContent.slice(0, 40) + (finalContent.length > 40 ? '...' : '');
       }
@@ -979,14 +1095,20 @@ export const createPost = async (req, res) => {
           status: 400,
         });
       }
-      if (finalMediaUrls.length === 0 && !finalCoverImage) {
+      if (finalMediaUrls.length === 0 && !finalCoverImage && !finalVideoUrl) {
         return sendError(res, {
-          message: 'Thước phim ngắn bắt buộc phải có đường dẫn video (YouTube, MP4, v.v.)!',
+          message: 'Thước phim ngắn bắt buộc phải có đường dẫn hoặc video tải lên!',
           status: 400,
         });
       }
-      if (!finalCoverImage && finalMediaUrls.length > 0) {
-        finalCoverImage = finalMediaUrls[0];
+      if (!finalVideoUrl) {
+        finalVideoUrl = finalMediaUrls[0] || finalCoverImage || '';
+      }
+      if (!finalCoverImage && finalVideoUrl) {
+        finalCoverImage = finalVideoUrl;
+      }
+      if (finalVideoUrl && finalMediaUrls.length === 0) {
+        finalMediaUrls = [finalVideoUrl];
       }
       if (!finalTitle) {
         finalTitle = finalContent.slice(0, 40) + (finalContent.length > 40 ? '...' : '');
@@ -1002,72 +1124,109 @@ export const createPost = async (req, res) => {
           status: 400,
         });
       }
+      if (!finalImageUrl && finalCoverImage) {
+        finalImageUrl = finalCoverImage;
+      }
     }
 
     await ensureDbConnected().catch(() => false);
+    if (!checkDbReady()) {
+      return sendError(res, {
+        message: 'Cơ sở dữ liệu MongoDB đang khởi động hoặc tạm gián đoạn. Vui lòng thử lại sau giây lát.',
+        status: 503,
+      });
+    }
 
     let baseSlug = slugify(finalTitle || `post-${Date.now()}`);
     let uniqueSlug = baseSlug;
 
-    // Đảm bảo slug là duy nhất trên cả MongoDB lẫn store cục bộ
-    const store = loadStore();
-    store.posts = store.posts || [];
-
     let counter = 1;
-    while (store.posts.some((p) => p.slug === uniqueSlug)) {
+    while (await Post.exists({ slug: uniqueSlug })) {
       uniqueSlug = `${baseSlug}-${counter}`;
       counter++;
     }
-    if (checkDbReady()) {
-      try {
-        while (await Post.exists({ slug: uniqueSlug })) {
-          uniqueSlug = `${baseSlug}-${counter}`;
-          counter++;
-        }
-      } catch (_) {}
-    }
 
     const resolvedCategory = await resolveCategory(category);
-    const isUserAdmin = req.user?.role === 'admin' || req.user?.email === 'anthonyq012025@gmail.com';
+    const dbCategoryId = await resolveMongoCategoryId(category, resolvedCategory);
+    const isUserAdmin = req.user?.role === 'admin';
     const authorDisplayName = req.user?.name || author || 'Thành viên cộng đồng';
     const authorDisplayJob = req.user?.jobTitle || authorJob || (isUserAdmin ? 'System Admin & Lead Dev' : 'Thành viên cộng đồng');
     const authorAvatar = req.user?.avatar || '';
     const authorSocialLinks = req.user?.socialLinks || {};
-    const parsedTags = Array.isArray(tags) ? tags : tags ? tags.split(',').map((t) => t.trim().replace(/^#/, '')) : [];
+    const parsedTags = Array.isArray(tags)
+      ? tags.map((t) => String(t || '').trim().replace(/^#/, '')).filter(Boolean)
+      : tags
+      ? String(tags).split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean)
+      : [];
 
     // Tự động làm sạch & chèn dấu chấm vào từ ngữ nhạy cảm (D.I.E, c.h.ế.t, t.ự t.ử...)
     const cleanTitle = maskSensitiveText(finalTitle.trim());
     const cleanSummary = maskSensitiveText(finalSummary.trim());
     const cleanContent = maskSensitiveText(finalContent);
+    const cleanCaption = postType !== 'article' ? cleanContent : '';
     const cleanTags = parsedTags.map((t) => maskSensitiveText(t));
+
+    // Tính thời gian đọc an toàn >= 1 phút (không bao giờ âm hoặc 0)
+    const computedReadingTime = computeSafeReadingTime({
+      postType,
+      title: cleanTitle,
+      summary: cleanSummary,
+      content: cleanContent,
+      mediaUrls: finalMediaUrls,
+    });
 
     // Phân tích độ an toàn & yếu tố Chính trị nhạy cảm
     const safetyCheck = analyzeContentSafety(finalTitle, finalSummary, finalContent, parsedTags);
 
-    const newPostData = {
-      _id: `post_${Date.now()}`,
+    const safePersonalMusic =
+      req.body.personalMusic && typeof req.body.personalMusic === 'object'
+        ? {
+            enabled: Boolean(req.body.personalMusic.enabled),
+            url: typeof req.body.personalMusic.url === 'string' ? req.body.personalMusic.url.trim() : '',
+            provider: typeof req.body.personalMusic.provider === 'string' ? req.body.personalMusic.provider.trim() : '',
+            title: typeof req.body.personalMusic.title === 'string' ? req.body.personalMusic.title.trim() : '',
+            artist: typeof req.body.personalMusic.artist === 'string' ? req.body.personalMusic.artist.trim() : '',
+          }
+        : { enabled: false, url: '', provider: '', title: '', artist: '' };
+
+    const safeAtmosphere = atmosphere || {
+      theme: 'default',
+      soundEnabled: true,
+      soundEffect: 'auto',
+      bgPreset: 'default',
+      customColor: '',
+      customBgGradient: '',
+      particleEffect: 'none',
+    };
+
+    const reactionCounts = {
+      sympathy: 0,
+      stop: 0,
+      love: 0,
+      encourage: 0,
+      hug: 0,
+      tea: 0,
+      coffee: 0,
+      goodnight: 0,
+      total: 0,
+    };
+
+    const mongoPost = await Post.create({
       postType,
+      type: postType,
+      imageUrl: finalImageUrl,
+      videoUrl: finalVideoUrl,
+      caption: cleanCaption,
+      readingTime: computedReadingTime,
       mediaUrls: finalMediaUrls,
       title: cleanTitle,
       slug: uniqueSlug,
       summary: cleanSummary,
       content: cleanContent,
-      category: resolvedCategory,
+      category: dbCategoryId,
       coverImage: finalCoverImage || '/images/sun.jpg',
       tags: cleanTags,
-      user: req.user ? {
-        _id: req.user._id,
-        name: req.user.name,
-        email: req.user.email,
-        avatar: req.user.avatar || authorAvatar,
-        jobTitle: req.user.jobTitle,
-        bio: req.user.bio,
-      } : {
-        _id: 'u_admin_1',
-        name: authorDisplayName,
-        avatar: authorAvatar,
-        jobTitle: authorDisplayJob,
-      },
+      user: req.user ? req.user._id : null,
       author: authorDisplayName,
       authorJob: authorDisplayJob,
       authorAvatar,
@@ -1076,107 +1235,36 @@ export const createPost = async (req, res) => {
       cheersCount: 0,
       showReactionCount: showReactionCount !== undefined ? Boolean(showReactionCount) : true,
       allowComments: allowComments !== undefined ? Boolean(allowComments) : true,
-      reactions: [],
-      reactionCounts: { sympathy: 0, stop: 0, love: 0, encourage: 0, total: 0 },
-      sharesCount: 0,
-      repostCount: 0,
-      repostedBy: [],
       visibility: req.body.visibility === 'friends' ? 'friends' : 'public',
+      reactions: [],
+      reactionCounts,
+      sharesCount: 0,
       isPublished: true,
       audioMood: audioMood || 'auto',
       voiceGender: voiceGender || 'female',
       voiceRegion: voiceRegion || 'north',
       customVoiceProfile: customVoiceProfile || req.user?.customVoiceProfile || {},
-      personalMusic: req.body.personalMusic && typeof req.body.personalMusic === 'object' ? {
-        enabled: Boolean(req.body.personalMusic.enabled),
-        url: typeof req.body.personalMusic.url === 'string' ? req.body.personalMusic.url.trim() : '',
-        provider: typeof req.body.personalMusic.provider === 'string' ? req.body.personalMusic.provider.trim() : '',
-        title: typeof req.body.personalMusic.title === 'string' ? req.body.personalMusic.title.trim() : '',
-        artist: typeof req.body.personalMusic.artist === 'string' ? req.body.personalMusic.artist.trim() : '',
-      } : { enabled: false, url: '', provider: '', title: '', artist: '' },
-      atmosphere: atmosphere || {
-        theme: 'default',
-        soundEnabled: true,
-        soundEffect: 'auto',
-        bgPreset: 'default',
-        customColor: '',
-        customBgGradient: '',
-        particleEffect: 'none',
-      },
+      personalMusic: safePersonalMusic,
+      atmosphere: safeAtmosphere,
       isFlagged: safetyCheck.isFlagged,
       flagReason: safetyCheck.reason || '',
       moderationStatus: safetyCheck.isFlagged ? 'flagged' : 'approved',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    });
 
-    // Luôn ghi xuống db_store.json trên ổ cứng trước tiên để đảm bảo vĩnh viễn không bị mất bài
-    store.posts.unshift(newPostData);
-    saveStore(store);
+    const populatedPost = await Post.findById(mongoPost._id)
+      .populate('category', 'name slug icon')
+      .populate('user', 'name avatar jobTitle bio streakCount')
+      .lean();
 
-    // Đồng thời lưu vào MongoDB nếu database đang online
-    if (checkDbReady()) {
-      try {
-        let dbCategory = category;
-        if (typeof category === 'object' && category._id) {
-          dbCategory = category._id;
-        } else if (resolvedCategory._id && resolvedCategory._id.match(/^[0-9a-fA-F]{24}$/)) {
-          dbCategory = resolvedCategory._id;
-        } else {
-          const catDoc = await Category.findOne({ slug: resolvedCategory.slug });
-          if (catDoc) dbCategory = catDoc._id;
-        }
-
-        const mongoPost = await Post.create({
-          postType: newPostData.postType || 'article',
-          mediaUrls: newPostData.mediaUrls || [],
-          title: newPostData.title,
-          slug: newPostData.slug,
-          summary: newPostData.summary,
-          content: newPostData.content,
-          category: dbCategory,
-          coverImage: newPostData.coverImage,
-          tags: newPostData.tags,
-          user: req.user ? req.user._id : null,
-          author: newPostData.author,
-          authorJob: newPostData.authorJob,
-          authorAvatar: newPostData.authorAvatar,
-          authorSocialLinks: newPostData.authorSocialLinks,
-          views: 1,
-          cheersCount: 0,
-          showReactionCount: newPostData.showReactionCount,
-          allowComments: newPostData.allowComments,
-          reactions: [],
-          reactionCounts: newPostData.reactionCounts,
-          sharesCount: 0,
-          isPublished: true,
-          audioMood: newPostData.audioMood,
-          voiceGender: newPostData.voiceGender,
-          voiceRegion: newPostData.voiceRegion,
-          customVoiceProfile: newPostData.customVoiceProfile,
-          atmosphere: newPostData.atmosphere,
-          isFlagged: newPostData.isFlagged,
-          flagReason: newPostData.flagReason,
-          moderationStatus: newPostData.moderationStatus,
-        });
-
-        if (mongoPost?._id) {
-          newPostData._id = mongoPost._id.toString();
-          store.posts[0]._id = newPostData._id;
-          saveStore(store);
-        }
-      } catch (dbErr) {
-        console.warn('Lỗi lưu MongoDB trong createPost (dữ liệu đã an toàn trong db_store.json):', dbErr.message);
-      }
-    }
+    const responsePost = normalizeMongoPost(populatedPost || mongoPost.toObject());
 
     return sendSuccess(res, {
-      message: 'Đã chia sẻ tâm sự thành công! (Dữ liệu đã được lưu bền vững trên ổ cứng)',
-      data: newPostData,
+      message: 'Đã chia sẻ lên cộng đồng thành công (MongoDB)!',
+      data: responsePost,
       status: 201,
     });
   } catch (error) {
-    return sendError(res, { message: error.message, status: 500 });
+    return sendError(res, { message: error.message || 'Lỗi khi lưu bài viết vào MongoDB.', status: 500 });
   }
 };
 
@@ -1567,18 +1655,13 @@ export const getRecentPosts = async (req, res) => {
     }
 
     const dbRecent = await Post.find({ isPublished: true })
-      .populate('category', 'name slug')
+      .populate('category', 'name slug icon')
       .populate('user', 'name avatar jobTitle')
       .sort({ createdAt: -1 })
       .limit(limit)
       .lean();
 
-    const formatted = (dbRecent || []).map((dbP) => ({
-      ...dbP,
-      author: dbP.user?.name ? dbP.user.name : sanitizeAuthorName(dbP),
-      authorJob: dbP.user?.jobTitle || dbP.authorJob,
-      authorAvatar: dbP.user?.avatar || dbP.authorAvatar || '',
-    }));
+    const formatted = (dbRecent || []).map(normalizeMongoPost);
 
     return sendSuccess(res, {
       message: 'Lấy bài viết gần đây thành công',
