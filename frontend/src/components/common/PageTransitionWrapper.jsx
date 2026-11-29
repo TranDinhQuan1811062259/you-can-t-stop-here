@@ -487,7 +487,7 @@ export const PageTransitionWrapper = ({ children }) => {
             ? `${transitionDirection === 'forward' ? 'anim-direction-forward' : 'anim-direction-backward'} ${
                 isTransitioning ? 'is-animating' : ''
               }`
-            : ''
+            : 'page-entrance-smooth'
         }`}
       >
         {children}

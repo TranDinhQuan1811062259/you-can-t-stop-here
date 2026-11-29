@@ -78,11 +78,17 @@ export const AuthProvider = ({ children }) => {
   const [authMode, setAuthMode] = useState('login');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState('info');
+  const [googleOnboardingData, setGoogleOnboardingData] = useState(null);
+
+  const dismissGoogleOnboarding = useCallback(() => {
+    setGoogleOnboardingData(null);
+  }, []);
 
   const clearAuthSession = useCallback(() => {
     clearStoredSessionTokens();
     setToken(null);
     setUser(null);
+    setGoogleOnboardingData(null);
     setAuthInitError('');
     try {
       window.dispatchEvent(new CustomEvent('freedom_auth_changed', { detail: null }));
@@ -127,6 +133,7 @@ export const AuthProvider = ({ children }) => {
       const oauthStatus = params.get('oauth');
       const oauthToken = params.get('token');
       const oauthRefreshToken = params.get('refreshToken');
+      const oauthIsNewUser = params.get('isNewUser') === '1';
 
       if (oauthStatus === 'success' && oauthToken) {
         persistSessionTokensOnly(oauthToken, oauthRefreshToken);
@@ -158,6 +165,13 @@ export const AuthProvider = ({ children }) => {
           setUser(normalized);
           setToken(readStoredToken() || activeToken);
           setAuthInitError('');
+          if (oauthIsNewUser) {
+            setGoogleOnboardingData({
+              suggestedName: normalized?.name || freshUser.name || '',
+              suggestedAvatar: normalized?.avatar || freshUser.avatar || '',
+              email: normalized?.email || freshUser.email || '',
+            });
+          }
           try {
             window.dispatchEvent(new CustomEvent('freedom_auth_changed', { detail: normalized }));
           } catch (_) {}
@@ -243,6 +257,7 @@ export const AuthProvider = ({ children }) => {
       }
       setToken(null);
       setUser(null);
+      setGoogleOnboardingData(null);
       setAuthInitError('');
 
       try {
@@ -418,7 +433,14 @@ export const AuthProvider = ({ children }) => {
     const res = await authService.googleLogin(credential);
     const data = res?.data;
     if (data?.token) {
-      applyAuthenticatedSession(data);
+      const normalized = applyAuthenticatedSession(data);
+      if (data?.isNewUser === true) {
+        setGoogleOnboardingData({
+          suggestedName: normalized?.name || data?.name || '',
+          suggestedAvatar: normalized?.avatar || data?.avatar || '',
+          email: normalized?.email || data?.email || '',
+        });
+      }
       if (closeOnSuccess) {
         setIsAuthModalOpen(false);
       }
@@ -491,6 +513,8 @@ export const AuthProvider = ({ children }) => {
         openProfileModal,
         closeProfileModal,
         setIsProfileModalOpen: openProfileModal,
+        googleOnboardingData,
+        dismissGoogleOnboarding,
         login,
         loginWithPin,
         verifyTwoFactor,

@@ -25,6 +25,7 @@ import { getHighestBadge } from '../utils/badgeHelper';
 import { ReadingProgressBar } from '../components/blog/ReadingProgressBar';
 import { calculateReadingTime } from '../utils/readingTime';
 import { prefetchUserProfile } from '../services/authService';
+import { sanitizeSafeMediaUrl, sanitizeSafeHref } from '../utils/safe-url';
 
 export const PostDetailPage = () => {
   const { slug } = useParams();
@@ -959,37 +960,37 @@ export const PostDetailPage = () => {
                       {authorSocial && (authorSocial.facebook || authorSocial.instagram || authorSocial.tiktok || authorSocial.x || authorSocial.linkedin || authorSocial.github || authorSocial.website) && (
                         <div className="author-bar-social-mini">
                           {authorSocial.facebook && (
-                            <a href={authorSocial.facebook.startsWith('http') ? authorSocial.facebook : `https://${authorSocial.facebook}`} target="_blank" rel="noopener noreferrer" title="Facebook" className="mini-social-icon">
+                            <a href={sanitizeSafeHref(authorSocial.facebook.startsWith('http') ? authorSocial.facebook : `https://${authorSocial.facebook}`)} target="_blank" rel="noopener noreferrer" title="Facebook" className="mini-social-icon">
                               <i className="fa-brands fa-facebook-f"></i>
                             </a>
                           )}
                           {authorSocial.instagram && (
-                            <a href={authorSocial.instagram.startsWith('http') ? authorSocial.instagram : `https://${authorSocial.instagram}`} target="_blank" rel="noopener noreferrer" title="Instagram" className="mini-social-icon">
+                            <a href={sanitizeSafeHref(authorSocial.instagram.startsWith('http') ? authorSocial.instagram : `https://${authorSocial.instagram}`)} target="_blank" rel="noopener noreferrer" title="Instagram" className="mini-social-icon">
                               <i className="fa-brands fa-instagram"></i>
                             </a>
                           )}
                           {authorSocial.tiktok && (
-                            <a href={authorSocial.tiktok.startsWith('http') ? authorSocial.tiktok : `https://${authorSocial.tiktok}`} target="_blank" rel="noopener noreferrer" title="TikTok" className="mini-social-icon">
+                            <a href={sanitizeSafeHref(authorSocial.tiktok.startsWith('http') ? authorSocial.tiktok : `https://${authorSocial.tiktok}`)} target="_blank" rel="noopener noreferrer" title="TikTok" className="mini-social-icon">
                               <i className="fa-brands fa-tiktok"></i>
                             </a>
                           )}
                           {authorSocial.x && (
-                            <a href={authorSocial.x.startsWith('http') ? authorSocial.x : `https://${authorSocial.x}`} target="_blank" rel="noopener noreferrer" title="X (Twitter)" className="mini-social-icon">
+                            <a href={sanitizeSafeHref(authorSocial.x.startsWith('http') ? authorSocial.x : `https://${authorSocial.x}`)} target="_blank" rel="noopener noreferrer" title="X (Twitter)" className="mini-social-icon">
                               <i className="fa-brands fa-x-twitter"></i>
                             </a>
                           )}
                           {authorSocial.linkedin && (
-                            <a href={authorSocial.linkedin.startsWith('http') ? authorSocial.linkedin : `https://${authorSocial.linkedin}`} target="_blank" rel="noopener noreferrer" title="LinkedIn" className="mini-social-icon">
+                            <a href={sanitizeSafeHref(authorSocial.linkedin.startsWith('http') ? authorSocial.linkedin : `https://${authorSocial.linkedin}`)} target="_blank" rel="noopener noreferrer" title="LinkedIn" className="mini-social-icon">
                               <i className="fa-brands fa-linkedin-in"></i>
                             </a>
                           )}
                           {authorSocial.github && (
-                            <a href={authorSocial.github.startsWith('http') ? authorSocial.github : `https://${authorSocial.github}`} target="_blank" rel="noopener noreferrer" title="GitHub" className="mini-social-icon">
+                            <a href={sanitizeSafeHref(authorSocial.github.startsWith('http') ? authorSocial.github : `https://${authorSocial.github}`)} target="_blank" rel="noopener noreferrer" title="GitHub" className="mini-social-icon">
                               <i className="fa-brands fa-github"></i>
                             </a>
                           )}
                           {authorSocial.website && (
-                            <a href={authorSocial.website.startsWith('http') ? authorSocial.website : `https://${authorSocial.website}`} target="_blank" rel="noopener noreferrer" title="Website" className="mini-social-icon">
+                            <a href={sanitizeSafeHref(authorSocial.website.startsWith('http') ? authorSocial.website : `https://${authorSocial.website}`)} target="_blank" rel="noopener noreferrer" title="Website" className="mini-social-icon">
                               <i className="fa-solid fa-globe"></i>
                             </a>
                           )}
@@ -1221,7 +1222,11 @@ export const PostDetailPage = () => {
               {/* Media hiển thị: Video ngắn / Khoảnh khắc ảnh / Ảnh bìa bài viết */}
               {(post.postType || post.type) === 'video' ? (
                 (() => {
-                  const vUrl = (post.videoUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '').trim();
+                  const vUrl = sanitizeSafeMediaUrl(
+                    post.videoUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '',
+                    '',
+                    { allowRelative: true, allowDataImage: false }
+                  );
                   const ytId = extractYouTubeId(vUrl);
                   if (ytId) {
                     return (
@@ -1254,6 +1259,7 @@ export const PostDetailPage = () => {
                       </div>
                     );
                   }
+                  if (!vUrl) return null;
                   return (
                     <div style={{ borderRadius: '16px', overflow: 'hidden', marginBottom: '24px', background: '#000000' }}>
                       <video
@@ -1272,34 +1278,44 @@ export const PostDetailPage = () => {
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: post.mediaUrls.length === 2 ? '1fr 1fr' : 'repeat(auto-fit, minmax(280px, 1fr))',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
                         gap: '12px',
                         borderRadius: '16px',
                         overflow: 'hidden',
                       }}
                     >
-                      {post.mediaUrls.map((imgUrl, idx) => (
-                        <a
-                          key={idx}
-                          href={imgUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Bấm để mở ảnh kích thước lớn"
-                          style={{ display: 'block', overflow: 'hidden', borderRadius: '12px' }}
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`${post.title} - ${idx + 1}`}
-                            style={{ width: '100%', height: '320px', objectFit: 'cover', display: 'block', transition: 'transform 0.3s' }}
-                            onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.03)')}
-                            onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
-                          />
-                        </a>
-                      ))}
+                      {post.mediaUrls.map((rawImgUrl, idx) => {
+                        const safeImgUrl = sanitizeSafeMediaUrl(rawImgUrl, '/images/office-night.jpg', {
+                          allowRelative: true,
+                          allowDataImage: true,
+                        });
+                        return (
+                          <a
+                            key={idx}
+                            href={safeImgUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Bấm để mở ảnh kích thước lớn"
+                            style={{ display: 'block', overflow: 'hidden', borderRadius: '12px' }}
+                          >
+                            <img
+                              src={safeImgUrl}
+                              alt={`${post.title} - ${idx + 1}`}
+                              style={{ width: '100%', height: '320px', objectFit: 'cover', display: 'block', transition: 'transform 0.3s' }}
+                              onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.03)')}
+                              onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
+                            />
+                          </a>
+                        );
+                      })}
                     </div>
                   ) : (
                     <img
-                      src={post.imageUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '/images/office-night.jpg'}
+                      src={sanitizeSafeMediaUrl(
+                        post.imageUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '/images/office-night.jpg',
+                        '/images/office-night.jpg',
+                        { allowRelative: true, allowDataImage: true }
+                      )}
                       alt={post.title}
                       className="post-featured-image"
                       style={{ borderRadius: '16px', maxHeight: '560px', objectFit: 'cover' }}
@@ -1315,7 +1331,10 @@ export const PostDetailPage = () => {
               ) : (
                 post.coverImage && (
                   <img
-                    src={post.coverImage}
+                    src={sanitizeSafeMediaUrl(post.coverImage, '/images/office-night.jpg', {
+                      allowRelative: true,
+                      allowDataImage: true,
+                    })}
                     alt={post.title}
                     className="post-featured-image"
                     onError={(e) => {

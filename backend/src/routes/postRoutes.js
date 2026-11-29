@@ -25,11 +25,11 @@ const router = express.Router();
 router.get('/hashtags/list', getHashtags);
 router.post('/hashtags/register', protect, addHashtag);
 
-// Công khai (Khách và Thành viên đều xem được)
-router.get('/', getPosts);
-router.get('/recent', getRecentPosts);
-router.get('/slug/:slug', getPostBySlug);
-router.get('/:id', getPostById);
+// Công khai có kiểm tra quyền tùy chọn (chống lộ bài viết Chỉ bạn bè)
+router.get('/', optionalProtect, getPosts);
+router.get('/recent', optionalProtect, getRecentPosts);
+router.get('/slug/:slug', optionalProtect, getPostBySlug);
+router.get('/:id', optionalProtect, getPostById);
 router.post('/:id/cheer', cheerPost);
 router.post('/:id/share', sharePost);
 router.post('/:id/repost', protect, repostPost);

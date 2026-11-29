@@ -12,6 +12,7 @@ import { PostCardIdleOverlay } from './PostCardIdleOverlay';
 import { getHighestBadge } from '../../utils/badgeHelper';
 import { extractYouTubeId } from '../../utils/contentFormatter';
 import { calculateReadingTime } from '../../utils/readingTime';
+import { sanitizeSafeMediaUrl } from '../../utils/safe-url';
 import { AuthorQuickPeekWrapper } from '../profile/AuthorQuickPeekCard';
 
 const EditPostModal = lazy(() => import('./EditPostModal').then((m) => ({ default: m.EditPostModal || m.default })));
@@ -148,7 +149,10 @@ export const PostCard = ({ post }) => {
     // 1. Nếu tác giả bài viết có avatar riêng hợp lệ
     const raw = post?.authorAvatar || post?.user?.avatar || (isCurrentUserAuthor ? user?.avatar : '');
     if (raw && !raw.includes('man.jpg') && !raw.includes('google_avatar')) {
-      return raw;
+      return sanitizeSafeMediaUrl(raw, DEFAULT_EMPTY_AVATAR, {
+        allowRelative: true,
+        allowDataImage: true,
+      });
     }
 
     // 2. Chỉ gắn avatar Admin nếu bài viết thực sự do tài khoản role admin đăng
@@ -236,14 +240,27 @@ export const PostCard = ({ post }) => {
   // Xử lý định dạng bài viết đa phương tiện (article, photo, video)
   const postFormat = post.postType || post.type || 'article';
   const rawMediaFirst = Array.isArray(post.mediaUrls) && post.mediaUrls[0] ? String(post.mediaUrls[0]).trim() : '';
-  const videoSource = String(post.videoUrl || rawMediaFirst || post.coverImage || '').trim();
+  const videoSource = sanitizeSafeMediaUrl(
+    post.videoUrl || rawMediaFirst || post.coverImage || '',
+    '',
+    { allowRelative: true, allowDataImage: false }
+  );
   const ytVideoId = postFormat === 'video' ? extractYouTubeId(videoSource) : null;
   const isDirectVideo =
     postFormat === 'video' &&
     Boolean(videoSource) &&
     !ytVideoId &&
     !videoSource.endsWith('/images/sun.jpg');
-  const photoSource = String(post.imageUrl || rawMediaFirst || post.coverImage || '/images/office-night.jpg').trim();
+  const photoSource = sanitizeSafeMediaUrl(
+    post.imageUrl || rawMediaFirst || post.coverImage || '/images/office-night.jpg',
+    '/images/office-night.jpg',
+    { allowRelative: true, allowDataImage: true }
+  );
+  const articleCoverSource = sanitizeSafeMediaUrl(
+    post.coverImage || '/images/office-night.jpg',
+    '/images/office-night.jpg',
+    { allowRelative: true, allowDataImage: true }
+  );
   const photoCount = post.mediaUrls && Array.isArray(post.mediaUrls) ? post.mediaUrls.length : 1;
 
   return (
@@ -312,7 +329,7 @@ export const PostCard = ({ post }) => {
         ) : (
           <Link to={`/post/${post.slug}`} className="card-img-link" title={post.title}>
             <img
-              src={postFormat === 'photo' ? photoSource : (post.coverImage || '/images/office-night.jpg')}
+              src={postFormat === 'photo' ? photoSource : articleCoverSource}
               alt={post.title}
               className={`card-img ${postFormat === 'photo' ? 'card-photo-img' : ''}`}
               loading="lazy"

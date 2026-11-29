@@ -199,3 +199,47 @@ export const generateTemporaryPassword = (length = 8) => {
 export const hashVerifyToken = (rawToken) => {
   return crypto.createHash('sha256').update(String(rawToken || '').trim()).digest('hex');
 };
+
+/**
+ * Validates and sanitizes URLs against XSS protocols (javascript:, vbscript:, data:text/html, SVG data URIs).
+ */
+export const sanitizeSafeUrl = (
+  rawUrl,
+  { allowRelative = true, allowDataImage = false } = {}
+) => {
+  if (rawUrl === undefined || rawUrl === null) return { valid: true, value: '' };
+  const clean = String(rawUrl).trim();
+  if (!clean) return { valid: true, value: '' };
+
+  if (/[\u0000-\u001F\u007F]/.test(clean)) {
+    return { valid: false, value: '' };
+  }
+
+  if (clean.startsWith('/')) {
+    if (!allowRelative || clean.startsWith('//')) {
+      return { valid: false, value: '' };
+    }
+    return { valid: true, value: clean };
+  }
+
+  if (/^data:/i.test(clean)) {
+    if (
+      allowDataImage &&
+      /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(clean)
+    ) {
+      return { valid: true, value: clean };
+    }
+    return { valid: false, value: '' };
+  }
+
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return { valid: true, value: clean };
+    }
+  } catch (_) {
+    return { valid: false, value: '' };
+  }
+
+  return { valid: false, value: '' };
+};

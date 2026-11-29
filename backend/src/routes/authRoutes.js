@@ -89,12 +89,12 @@ router.post('/send-otp', otpTargetCooldownLimiter, otpSendLimiter, sendLoginOtp)
 router.post('/verify-otp', authLimiter, verifyOtpAndLogin);
 router.post('/social-login', authLimiter, socialOtpSendLimiter, otpTargetCooldownLimiter, socialLogin);
 router.get('/me', protect, getMe);
-router.put('/profile', protect, updateProfile);
-router.put('/security-questions', protect, updateSecurityQuestions);
+router.put('/profile', protect, authLimiter, updateProfile);
+router.put('/security-questions', protect, authLimiter, updateSecurityQuestions);
 router.put('/pin', protect, authLimiter, setQuickPin);
 router.put('/2fa', protect, authLimiter, toggleTwoFactor);
 router.post('/set-password', protect, authLimiter, setAccountPassword);
-router.post('/change-password', protect, changePassword);
+router.post('/change-password', protect, authLimiter, changePassword);
 router.get('/user/:id', optionalProtect, getUserProfile);
 
 export default router;

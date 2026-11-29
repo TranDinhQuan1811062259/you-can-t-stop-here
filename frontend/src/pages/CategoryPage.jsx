@@ -16,7 +16,6 @@ export const CategoryPage = () => {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [sortBy, setSortBy] = useState('newest');
-  const [visibilityFilter, setVisibilityFilter] = useState('all');
   const [isCommitSwitching, setIsCommitSwitching] = useState(false);
 
   const prevSlugRef = useRef(categorySlug);
@@ -53,7 +52,7 @@ export const CategoryPage = () => {
   const { posts, pagination, loading, isSlowLoading, error, refetch } = usePosts({
     category: categorySlug,
     sort: sortBy,
-    visibility: visibilityFilter,
+    visibility: 'public',
     page: currentPage,
     limit: 6,
   });
@@ -134,35 +133,10 @@ export const CategoryPage = () => {
           </div>
         )}
 
-        {/* Thanh Công Cụ Bộ Lọc Sắp Xếp & Chế Độ Bài Viết */}
+        {/* Thanh Công Cụ Bộ Lọc Sắp Xếp Bài Viết */}
         <div className="posts-filter-toolbar">
           <div className="filter-toolbar-left">
-            <span className="filter-label">Hiển thị:</span>
-            <div className="filter-pill-group">
-              <button
-                type="button"
-                className={`filter-pill ${visibilityFilter === 'all' ? 'active' : ''}`}
-                onClick={() => setVisibilityFilter('all')}
-              >
-                Tất cả
-              </button>
-              <button
-                type="button"
-                className={`filter-pill ${visibilityFilter === 'public' ? 'active' : ''}`}
-                onClick={() => setVisibilityFilter('public')}
-                title="Chỉ hiển thị các bài viết công khai"
-              >
-                🌐 Công khai
-              </button>
-              <button
-                type="button"
-                className={`filter-pill ${visibilityFilter === 'friends' ? 'active' : ''}`}
-                onClick={() => setVisibilityFilter('friends')}
-                title="Chỉ hiển thị các bài viết của bạn bè"
-              >
-                👥 Chỉ bạn bè
-              </button>
-            </div>
+            <span className="filter-label">🌐 Bài viết cộng đồng công khai</span>
           </div>
 
           <div className="filter-toolbar-right">

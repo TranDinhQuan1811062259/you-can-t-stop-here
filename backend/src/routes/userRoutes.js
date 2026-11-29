@@ -13,6 +13,7 @@ import {
   getMutualMemories,
 } from '../controllers/userController.js';
 import { protect } from '../middlewares/authMiddleware.js';
+import { authLimiter } from '../middlewares/rateLimiter.js';
 
 const router = express.Router();
 
@@ -30,7 +31,7 @@ router.patch('/notes/:noteId/toggle', protect, togglePersonalNote);
 router.delete('/notes/:noteId', protect, deletePersonalNote);
 
 // Cập nhật hồ sơ (Tên hiển thị, Bio)
-router.patch('/profile', protect, updateProfile);
+router.patch('/profile', protect, authLimiter, updateProfile);
 
 // Hệ thống gắn kết thân thiết 2 chiều (Mutual Bond)
 router.get('/bonds', protect, getMyTopBonds);

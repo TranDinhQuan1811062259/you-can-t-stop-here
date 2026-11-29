@@ -35,6 +35,7 @@ import {
   hashOtpCode,
   verifyOtpHash,
   sanitizeUserForResponse,
+  sanitizeSafeUrl,
   generateTemporaryPassword,
   hashVerifyToken,
 } from '../utils/identifier-helper.js';
@@ -1434,7 +1435,9 @@ export const socialLogin = async (req, res) => {
       user = await User.findOne({ providerId, authProvider: cleanProvider });
     }
 
+    let isNewUser = false;
     if (!user) {
+      isNewUser = true;
       if (!otpCode || String(otpCode).trim().length !== 6) {
         return sendError(res, {
           message: 'Vui lòng nhập đầy đủ 6 chữ số mã OTP xác thực từ Email.',
@@ -1511,7 +1514,10 @@ export const socialLogin = async (req, res) => {
     const sessionPayload = await issueAuthSessionPayload(user);
     return sendSuccess(res, {
       message: 'Đăng nhập thành công!',
-      data: sessionPayload,
+      data: {
+        ...sessionPayload,
+        isNewUser: Boolean(isNewUser),
+      },
     });
   } catch (error) {
     return sendError(res, {
@@ -1639,9 +1645,9 @@ export const updateProfile = async (req, res) => {
     const previousName = user.name;
     if (name !== undefined) {
       const trimmedName = String(name).trim();
-      if (trimmedName.length < 2) {
+      if (trimmedName.length < 2 || trimmedName.length > 60) {
         return sendError(res, {
-          message: 'Tên hiển thị phải có ít nhất 2 ký tự.',
+          message: 'Tên hiển thị phải từ 2 đến 60 ký tự.',
           status: 400,
         });
       }
@@ -1650,11 +1656,18 @@ export const updateProfile = async (req, res) => {
 
     user.email = nextEmail;
     user.phone = nextPhone;
-    if (jobTitle !== undefined) user.jobTitle = String(jobTitle || '').trim();
-    if (bio !== undefined) user.bio = String(bio || '').trim();
+    if (jobTitle !== undefined) user.jobTitle = String(jobTitle || '').trim().slice(0, 80);
+    if (bio !== undefined) user.bio = String(bio || '').trim().slice(0, 300);
 
     if (avatar !== undefined) {
-      const cleanAvatar = String(avatar || '').trim();
+      const avatarCheck = sanitizeSafeUrl(avatar, { allowRelative: true, allowDataImage: true });
+      if (!avatarCheck.valid) {
+        return sendError(res, {
+          message: 'Đường dẫn ảnh đại diện không hợp lệ hoặc không an toàn.',
+          status: 400,
+        });
+      }
+      const cleanAvatar = avatarCheck.value;
       if (
         !cleanAvatar ||
         cleanAvatar.includes('/images/man.jpg') ||
@@ -1662,22 +1675,35 @@ export const updateProfile = async (req, res) => {
       ) {
         user.avatar = '';
       } else {
-        user.avatar = cleanAvatar;
+        user.avatar = cleanAvatar.slice(0, 1200);
       }
     }
 
-    if (coverImage !== undefined) user.coverImage = coverImage;
+    if (coverImage !== undefined) {
+      const coverCheck = sanitizeSafeUrl(coverImage, { allowRelative: true, allowDataImage: true });
+      if (!coverCheck.valid) {
+        return sendError(res, {
+          message: 'Đường dẫn ảnh bìa không hợp lệ hoặc không an toàn.',
+          status: 400,
+        });
+      }
+      user.coverImage = coverCheck.value.slice(0, 1200);
+    }
 
     if (socialLinks && typeof socialLinks === 'object') {
-      user.socialLinks = {
-        facebook: socialLinks.facebook || '',
-        instagram: socialLinks.instagram || '',
-        tiktok: socialLinks.tiktok || '',
-        x: socialLinks.x || '',
-        linkedin: socialLinks.linkedin || '',
-        github: socialLinks.github || '',
-        website: socialLinks.website || '',
-      };
+      const linkFields = ['facebook', 'instagram', 'tiktok', 'x', 'linkedin', 'github', 'website'];
+      const nextSocialLinks = {};
+      for (const field of linkFields) {
+        const check = sanitizeSafeUrl(socialLinks[field], { allowRelative: false, allowDataImage: false });
+        if (!check.valid) {
+          return sendError(res, {
+            message: `Liên kết mạng xã hội (${field}) không hợp lệ hoặc chứa giao thức không an toàn.`,
+            status: 400,
+          });
+        }
+        nextSocialLinks[field] = check.value.slice(0, 500);
+      }
+      user.socialLinks = nextSocialLinks;
     }
 
     if (customLayout && typeof customLayout === 'object') {
@@ -1689,10 +1715,17 @@ export const updateProfile = async (req, res) => {
         /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(customLayout.customBgColor.trim())
           ? customLayout.customBgColor.trim()
           : user.customLayout?.customBgColor || '#0f172a';
-      const safeWallpaperUrl =
-        typeof customLayout.wallpaperUrl === 'string'
-          ? customLayout.wallpaperUrl.trim().slice(0, 600)
-          : user.customLayout?.wallpaperUrl || '';
+      const wallpaperCheck =
+        customLayout.wallpaperUrl !== undefined
+          ? sanitizeSafeUrl(customLayout.wallpaperUrl, { allowRelative: true, allowDataImage: true })
+          : { valid: true, value: user.customLayout?.wallpaperUrl || '' };
+      if (!wallpaperCheck.valid) {
+        return sendError(res, {
+          message: 'Đường dẫn hình nền không hợp lệ hoặc không an toàn.',
+          status: 400,
+        });
+      }
+      const safeWallpaperUrl = wallpaperCheck.value.slice(0, 600);
 
       user.customLayout = {
         theme: allowedThemes.includes(customLayout.theme) ? customLayout.theme : 'default',
@@ -1709,6 +1742,13 @@ export const updateProfile = async (req, res) => {
       const allowedSources = ['preset', 'url', 'youtube', 'spotify', 'tiktok', 'upload'];
       const allowedQualities = ['standard', 'high', 'lossless'];
       const allowedProfiles = ['balanced', 'lofi', 'bass', 'vocal', 'spatial'];
+      const musicUrlCheck = sanitizeSafeUrl(profileMusic.url, { allowRelative: true, allowDataImage: false });
+      if (!musicUrlCheck.valid) {
+        return sendError(res, {
+          message: 'Đường dẫn nhạc cá nhân chứa giao thức không an toàn.',
+          status: 400,
+        });
+      }
 
       user.profileMusic = {
         enabled: profileMusic.enabled !== undefined ? Boolean(profileMusic.enabled) : true,
@@ -1716,7 +1756,7 @@ export const updateProfile = async (req, res) => {
         artist: String(profileMusic.artist || 'Freedom Artist').trim().slice(0, 100),
         sourceType: allowedSources.includes(profileMusic.sourceType) ? profileMusic.sourceType : 'preset',
         presetId: String(profileMusic.presetId || 'lofi_night').trim(),
-        url: String(profileMusic.url || '').trim().slice(0, 800),
+        url: musicUrlCheck.value.slice(0, 800),
         audioQuality: allowedQualities.includes(profileMusic.audioQuality)
           ? profileMusic.audioQuality
           : user.profileMusic?.audioQuality || 'high',
@@ -1816,11 +1856,28 @@ export const getUserProfile = async (req, res) => {
     const isSelf = Boolean(requesterId && String(targetUser._id) === requesterId);
     const friendList = Array.isArray(targetUser.friends) ? targetUser.friends.map((fid) => String(fid)) : [];
     const isMutualFriend = Boolean(requesterId && friendList.includes(requesterId));
+    const canViewFriendsPosts = Boolean(isSelf || isMutualFriend || req.user?.role === 'admin');
 
-    const dbPosts = await Post.find({
+    const basePostQuery = {
       $or: [{ user: targetUser._id }, { author: targetUser.name }],
       isPublished: true,
-    })
+    };
+    const dbPostQuery = canViewFriendsPosts
+      ? basePostQuery
+      : {
+          $and: [
+            basePostQuery,
+            {
+              $or: [
+                { visibility: 'public' },
+                { visibility: { $exists: false } },
+                { visibility: null },
+              ],
+            },
+          ],
+        };
+
+    const dbPosts = await Post.find(dbPostQuery)
       .populate('category', 'name slug')
       .sort({ createdAt: -1 })
       .lean();
@@ -2060,6 +2117,7 @@ export const handleOAuthCallback = async (req, res) => {
     });
 
     const adminEmailEnv = getConfiguredAdminEmail();
+    const isNewUser = !targetUser;
 
     if (targetUser) {
       if (targetUser.status === 'banned') {
@@ -2089,7 +2147,7 @@ export const handleOAuthCallback = async (req, res) => {
 
     const sessionPayload = await issueAuthSessionPayload(targetUser);
     return res.redirect(
-      `${clientUrl}/?oauth=success&provider=${provider}&token=${sessionPayload.token}&refreshToken=${sessionPayload.refreshToken}&name=${encodeURIComponent(sessionPayload.name)}&email=${encodeURIComponent(sessionPayload.email)}&avatar=${encodeURIComponent(sessionPayload.avatar || '')}`
+      `${clientUrl}/?oauth=success&provider=${provider}&isNewUser=${isNewUser ? '1' : '0'}&token=${sessionPayload.token}&refreshToken=${sessionPayload.refreshToken}&name=${encodeURIComponent(sessionPayload.name)}&email=${encodeURIComponent(sessionPayload.email)}&avatar=${encodeURIComponent(sessionPayload.avatar || '')}`
     );
   } catch (err) {
     console.error(`[OAuth Callback Error] provider: ${provider}`, err);
@@ -2495,6 +2553,13 @@ export const googleLogin = async (req, res) => {
       });
     }
 
+    if (payload.email_verified === false) {
+      return sendError(res, {
+        message: 'Địa chỉ Email Google này chưa được Google xác minh.',
+        status: 403,
+      });
+    }
+
     const cleanEmail = normalizeEmail(payload.email);
     const googleSub = String(payload.sub || '').trim();
     const googleName = String(payload.name || cleanEmail.split('@')[0] || 'Thành viên Google').trim();
@@ -2507,6 +2572,8 @@ export const googleLogin = async (req, res) => {
         { email: cleanEmail },
       ].filter(Boolean),
     });
+
+    const isNewUser = !user;
 
     if (user) {
       if (user.status === 'banned') {
@@ -2593,7 +2660,10 @@ export const googleLogin = async (req, res) => {
     const sessionPayload = await issueAuthSessionPayload(user);
     return sendSuccess(res, {
       message: 'Đăng nhập bằng Google thành công!',
-      data: sessionPayload,
+      data: {
+        ...sessionPayload,
+        isNewUser,
+      },
     });
   } catch (error) {
     console.error('[Google Login Error]:', error);

@@ -14,7 +14,9 @@ import DOMPurify from 'dompurify';
 const PURIFY_CONFIG = {
   ADD_TAGS: ['iframe'],
   ADD_ATTR: ['allow', 'allowfullscreen', 'frameborder', 'scrolling', 'target', 'loading'],
-  ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+  FORBID_TAGS: ['script', 'style', 'object', 'embed', 'form'],
+  FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus'],
+  ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel):|\/(?!\/)|#)/i,
 };
 
 const getPurify = () => {
@@ -40,6 +42,20 @@ if (purify && purify.addHook) {
       }
     }
   });
+  purify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.hasAttribute('href')) {
+      const href = (node.getAttribute('href') || '').trim();
+      if (/^(?:javascript|vbscript|data):/i.test(href)) {
+        node.removeAttribute('href');
+      }
+    }
+    if (node.hasAttribute('src')) {
+      const src = (node.getAttribute('src') || '').trim();
+      if (/^(?:javascript|vbscript):/i.test(src) || /^data:(?!image\/(?:png|jpeg|jpg|webp|gif);base64,)/i.test(src)) {
+        node.removeAttribute('src');
+      }
+    }
+  });
 }
 
 /**
@@ -59,6 +75,14 @@ export const createYouTubeEmbed = (videoId) => {
   return `<div class="video-container"><iframe src="https://www.youtube.com/embed/${videoId}" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>`;
 };
 
+const escapeUnsafeHtmlFallback = (raw) =>
+  String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 /**
  * Làm sạch chuỗi HTML nhằm loại bỏ mã độc XSS
  */
@@ -68,7 +92,7 @@ export const sanitizePostHtml = (dirtyHtml) => {
   if (activePurify && typeof activePurify.sanitize === 'function') {
     return activePurify.sanitize(dirtyHtml, PURIFY_CONFIG);
   }
-  return dirtyHtml;
+  return escapeUnsafeHtmlFallback(dirtyHtml);
 };
 
 /**

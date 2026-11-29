@@ -1,11 +1,13 @@
 import mongoose from 'mongoose';
 import User from '../models/User.js';
+import Post from '../models/Post.js';
 import TrackStat from '../models/TrackStat.js';
 import MutualBond from '../models/MutualBond.js';
 import { getBondTierInfo } from '../utils/mutualBondHelper.js';
 import { isDbConnected } from '../config/db.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
 import { saveUserToStore } from '../utils/persistentStore.js';
+import { sanitizeSafeUrl, sanitizeUserForResponse } from '../utils/identifier-helper.js';
 
 /**
  * Tiện ích lấy định dạng YYYY-MM-DD theo múi giờ Việt Nam (GMT+7)
@@ -441,6 +443,7 @@ export const updateProfile = async (req, res) => {
       return sendError(res, { message: 'Không tìm thấy người dùng', status: 404 });
     }
 
+    const previousName = user.name;
     if (name !== undefined) {
       const cleanName = sanitizeText(name);
       if (!cleanName || cleanName.length < 2 || cleanName.length > 60) {
@@ -462,8 +465,20 @@ export const updateProfile = async (req, res) => {
       user.jobTitle = cleanJobTitle.slice(0, 80);
     }
 
-    if (avatar !== undefined && typeof avatar === 'string' && avatar.trim()) {
-      user.avatar = avatar.trim();
+    if (avatar !== undefined) {
+      const avatarCheck = sanitizeSafeUrl(avatar, { allowRelative: true, allowDataImage: true });
+      if (!avatarCheck.valid) {
+        return sendError(res, { message: 'Đường dẫn ảnh đại diện không hợp lệ hoặc không an toàn.', status: 400 });
+      }
+      if (
+        !avatarCheck.value ||
+        avatarCheck.value.includes('/images/man.jpg') ||
+        avatarCheck.value.includes('google_avatar.jpg')
+      ) {
+        user.avatar = '';
+      } else {
+        user.avatar = avatarCheck.value.slice(0, 1200);
+      }
     }
 
     if (typeof user.save === 'function') {
@@ -472,17 +487,11 @@ export const updateProfile = async (req, res) => {
       saveUserToStore(user);
     }
 
-    const sanitizedUser = {
-      _id: user._id,
-      name: user.name,
-      email: user.email,
-      avatar: user.avatar,
-      bio: user.bio,
-      jobTitle: user.jobTitle,
-      role: user.role,
-      streakCount: user.streakCount || 0,
-      lastCheckInDate: user.lastCheckInDate,
-    };
+    if (previousName !== user.name && user._id && isDbConnected) {
+      await Post.updateMany({ user: user._id }, { $set: { author: user.name } }).catch(() => {});
+    }
+
+    const sanitizedUser = sanitizeUserForResponse(user);
 
     return res.status(200).json({
       success: true,

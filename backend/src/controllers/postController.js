@@ -8,6 +8,7 @@ import { slugify } from '../utils/slugify.js';
 import { loadStore, saveStore } from '../utils/persistentStore.js';
 import { maskSensitiveText, analyzeContentSafety } from '../utils/sensitiveFilter.js';
 import { createNotification } from '../services/notificationService.js';
+import { sanitizeSafeUrl } from '../utils/identifier-helper.js';
 
 const INVALID_AUTHOR_PLACEHOLDERS = new Set([
   'hình ảnh',
@@ -259,14 +260,43 @@ const resolveMongoCategoryId = async (categoryInput, resolvedMeta = {}) => {
   return createdCat._id;
 };
 
+const PUBLIC_VISIBILITY_FILTER = {
+  $or: [
+    { visibility: 'public' },
+    { visibility: { $exists: false } },
+    { visibility: null },
+  ],
+};
+
+const canViewerAccessPost = async (post, reqUser) => {
+  if (!post) return false;
+  if (!post.visibility || post.visibility === 'public') return true;
+  if (!reqUser?._id) return false;
+  if (reqUser.role === 'admin') return true;
+
+  const viewerId = String(reqUser._id);
+  const ownerId = post.user?._id ? String(post.user._id) : post.user ? String(post.user) : '';
+  if (ownerId && ownerId === viewerId) return true;
+
+  const viewerFriends = Array.isArray(reqUser.friends) ? reqUser.friends.map((fid) => String(fid)) : [];
+  if (ownerId && viewerFriends.includes(ownerId)) return true;
+
+  if (ownerId && /^[0-9a-fA-F]{24}$/.test(ownerId)) {
+    const isMutual = await User.exists({ _id: ownerId, friends: reqUser._id }).catch(() => null);
+    if (isMutual) return true;
+  }
+
+  return false;
+};
+
 /**
- * Lấy danh sách bài viết (100% dữ liệu thật từ MongoDB, tuyệt đối không trộn bài mẫu tĩnh)
+ * Lấy danh sách bài viết (100% dữ liệu thật từ MongoDB, khóa cứng quyền riêng tư ở tầng truy vấn)
  */
 export const getPosts = async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.max(1, parseInt(req.query.limit, 10) || 6);
-    const { category, tag, q, sort = 'newest', visibility = 'all', postType = 'all' } = req.query;
+    const { category, tag, q, sort = 'newest', visibility = 'public', postType = 'all' } = req.query;
 
     await ensureDbConnected().catch(() => false);
     if (!checkDbReady()) {
@@ -276,7 +306,17 @@ export const getPosts = async (req, res) => {
       });
     }
 
-    const dbPosts = await Post.find({ isPublished: true })
+    // Bảo mật: Mọi yêu cầu feed công khai (hoặc khách chưa đăng nhập) CHỈ truy vấn bài viết công khai tại MongoDB
+    let mongoVisibilityFilter = PUBLIC_VISIBILITY_FILTER;
+    if (visibility === 'friends' && req.user?._id) {
+      const friendIds = Array.isArray(req.user.friends) ? req.user.friends : [];
+      mongoVisibilityFilter = {
+        visibility: 'friends',
+        user: { $in: [req.user._id, ...friendIds] },
+      };
+    }
+
+    const dbPosts = await Post.find({ isPublished: true, ...mongoVisibilityFilter })
       .populate('category', 'name slug icon')
       .populate('user', 'name avatar jobTitle bio streakCount')
       .sort({ createdAt: -1 })
@@ -344,12 +384,6 @@ export const getPosts = async (req, res) => {
 
         return false;
       });
-    }
-
-    if (visibility === 'public') {
-      filtered = filtered.filter((p) => !p.visibility || p.visibility === 'public');
-    } else if (visibility === 'friends') {
-      filtered = filtered.filter((p) => p.visibility === 'friends');
     }
 
     if (postType && postType !== 'all') {
@@ -424,7 +458,7 @@ export const getPosts = async (req, res) => {
 };
 
 /**
- * Lấy chi tiết bài viết theo Slug (100% từ MongoDB)
+ * Lấy chi tiết bài viết theo Slug (100% từ MongoDB, kiểm tra quyền riêng tư Chỉ bạn bè)
  */
 export const getPostBySlug = async (req, res) => {
   try {
@@ -445,6 +479,14 @@ export const getPostBySlug = async (req, res) => {
 
     if (!post) {
       return sendError(res, { message: 'Không tìm thấy bài viết', status: 404 });
+    }
+
+    if (!(await canViewerAccessPost(post, req.user))) {
+      return sendError(res, {
+        message: 'Bài viết này chỉ dành riêng cho Bạn bè của tác giả.',
+        status: 403,
+        code: 'FRIENDS_ONLY',
+      });
     }
 
     const nextViews = (post.views || 0) + 1;
@@ -470,7 +512,7 @@ export const getPostBySlug = async (req, res) => {
 };
 
 /**
- * Lấy chi tiết bài viết theo ID (100% từ MongoDB)
+ * Lấy chi tiết bài viết theo ID (100% từ MongoDB, kiểm tra quyền riêng tư Chỉ bạn bè)
  */
 export const getPostById = async (req, res) => {
   try {
@@ -492,6 +534,22 @@ export const getPostById = async (req, res) => {
 
     if (!post) {
       return sendError(res, { message: 'Không tìm thấy bài viết', status: 404 });
+    }
+
+    const isAuthorOrAdmin =
+      req.user?.role === 'admin' ||
+      (req.user?._id && post.user && String(post.user._id || post.user) === String(req.user._id));
+
+    if (post.isPublished === false && !isAuthorOrAdmin) {
+      return sendError(res, { message: 'Không tìm thấy bài viết', status: 404 });
+    }
+
+    if (!(await canViewerAccessPost(post, req.user))) {
+      return sendError(res, {
+        message: 'Bài viết này chỉ dành riêng cho Bạn bè của tác giả.',
+        status: 403,
+        code: 'FRIENDS_ONLY',
+      });
     }
 
     return sendSuccess(res, {
@@ -1047,6 +1105,36 @@ export const createPost = async (req, res) => {
       });
     }
 
+    // Chặn giao thức URL nguy hiểm (javascript:, vbscript:, data:text/html, SVG data URI)
+    const imageUrlCheck = sanitizeSafeUrl(finalImageUrl, { allowRelative: true, allowDataImage: true });
+    const coverCheck = sanitizeSafeUrl(finalCoverImage, { allowRelative: true, allowDataImage: true });
+    const videoUrlCheck = sanitizeSafeUrl(finalVideoUrl, { allowRelative: true, allowDataImage: false });
+    if (!imageUrlCheck.valid || !coverCheck.valid || !videoUrlCheck.valid) {
+      return sendError(res, {
+        message: 'Đường dẫn ảnh hoặc video chứa giao thức không hợp lệ hoặc không an toàn.',
+        status: 400,
+      });
+    }
+    finalImageUrl = imageUrlCheck.value;
+    finalCoverImage = coverCheck.value;
+    finalVideoUrl = videoUrlCheck.value;
+
+    const validatedMediaUrls = [];
+    for (const rawUrl of finalMediaUrls) {
+      const urlCheck = sanitizeSafeUrl(rawUrl, {
+        allowRelative: true,
+        allowDataImage: postType !== 'video',
+      });
+      if (!urlCheck.valid) {
+        return sendError(res, {
+          message: 'Một trong các đường dẫn media chứa giao thức không an toàn.',
+          status: 400,
+        });
+      }
+      if (urlCheck.value) validatedMediaUrls.push(urlCheck.value);
+    }
+    finalMediaUrls = validatedMediaUrls;
+
     // Validation chặt chẽ theo từng định dạng bài viết
     if (postType === 'photo') {
       if (!finalContent) {
@@ -1178,11 +1266,26 @@ export const createPost = async (req, res) => {
     // Phân tích độ an toàn & yếu tố Chính trị nhạy cảm
     const safetyCheck = analyzeContentSafety(finalTitle, finalSummary, finalContent, parsedTags);
 
+    const rawPersonalMusicUrl =
+      req.body.personalMusic && typeof req.body.personalMusic.url === 'string'
+        ? req.body.personalMusic.url
+        : '';
+    const personalMusicUrlCheck = sanitizeSafeUrl(rawPersonalMusicUrl, {
+      allowRelative: true,
+      allowDataImage: false,
+    });
+    if (!personalMusicUrlCheck.valid) {
+      return sendError(res, {
+        message: 'Đường dẫn nhạc đính kèm bài viết không hợp lệ hoặc không an toàn.',
+        status: 400,
+      });
+    }
+
     const safePersonalMusic =
       req.body.personalMusic && typeof req.body.personalMusic === 'object'
         ? {
             enabled: Boolean(req.body.personalMusic.enabled),
-            url: typeof req.body.personalMusic.url === 'string' ? req.body.personalMusic.url.trim() : '',
+            url: personalMusicUrlCheck.value.slice(0, 800),
             provider: typeof req.body.personalMusic.provider === 'string' ? req.body.personalMusic.provider.trim() : '',
             title: typeof req.body.personalMusic.title === 'string' ? req.body.personalMusic.title.trim() : '',
             artist: typeof req.body.personalMusic.artist === 'string' ? req.body.personalMusic.artist.trim() : '',
@@ -1320,29 +1423,44 @@ export const updatePost = async (req, res) => {
       return sendError(res, { message: 'Không tìm thấy bài viết để cập nhật', status: 404 });
     }
 
-    // 🛡️ BẢO VỆ CHỐNG IDOR: Kiểm tra quyền chủ sở hữu hoặc Quản trị viên (Admin)
-    const adminEmail = (process.env.ADMIN_EMAIL || 'anthonyq012025@gmail.com').toLowerCase().trim();
-    const isAdmin = req.user?.role === 'admin' || (req.user?.email && req.user.email.toLowerCase().trim() === adminEmail);
+    // 🛡️ BẢO VỆ CHỐNG IDOR: Chỉ đúng chủ sở hữu user._id (hoặc Admin RBAC) mới được phép chỉnh sửa
+    const isAdmin = req.user?.role === 'admin';
     const currentUserId = req.user?._id ? String(req.user._id) : '';
     const currentUserName = (req.user?.name || '').trim().toLowerCase();
-    const currentUserEmail = (req.user?.email || '').trim().toLowerCase();
-
     const postUserId = targetPost.user ? String(targetPost.user._id || targetPost.user) : '';
     const postAuthor = (targetPost.author || '').trim().toLowerCase();
-    const postUserEmail = (targetPost.user?.email || '').trim().toLowerCase();
 
-    const isOwner = Boolean(
-      (currentUserId && postUserId && currentUserId === postUserId) ||
-      (currentUserName && postAuthor && currentUserName === postAuthor) ||
-      (currentUserEmail && postAuthor && currentUserEmail.split('@')[0] === postAuthor) ||
-      (currentUserEmail && postUserEmail && currentUserEmail === postUserEmail)
-    );
+    const isOwner = postUserId
+      ? Boolean(currentUserId && currentUserId === postUserId)
+      : Boolean(currentUserName && postAuthor && currentUserName === postAuthor);
 
     if (!isAdmin && !isOwner) {
       return sendError(res, {
         message: 'Bạn không có quyền chỉnh sửa bài viết này! Chỉ tác giả hoặc quản trị viên mới được phép.',
         status: 403,
       });
+    }
+
+    // Chặn URL chứa giao thức nguy hiểm trong payload cập nhật bài viết
+    if (coverImage !== undefined) {
+      const coverCheck = sanitizeSafeUrl(coverImage, { allowRelative: true, allowDataImage: true });
+      if (!coverCheck.valid) {
+        return sendError(res, { message: 'Đường dẫn ảnh bìa không hợp lệ hoặc không an toàn.', status: 400 });
+      }
+    }
+    if (req.body.mediaUrls !== undefined && Array.isArray(req.body.mediaUrls)) {
+      for (const rawMedia of req.body.mediaUrls) {
+        const mediaCheck = sanitizeSafeUrl(rawMedia, { allowRelative: true, allowDataImage: true });
+        if (!mediaCheck.valid) {
+          return sendError(res, { message: 'Đường dẫn media chứa giao thức không an toàn.', status: 400 });
+        }
+      }
+    }
+    if (req.body.personalMusic && typeof req.body.personalMusic === 'object' && req.body.personalMusic.url !== undefined) {
+      const musicCheck = sanitizeSafeUrl(req.body.personalMusic.url, { allowRelative: true, allowDataImage: false });
+      if (!musicCheck.valid) {
+        return sendError(res, { message: 'Đường dẫn nhạc cá nhân chứa giao thức không an toàn.', status: 400 });
+      }
     }
 
     // 🛡️ VALIDATION ĐỊNH DẠNG & GIỚI HẠN KÝ TỰ BÀI ĐĂNG (Tương thích ngược & An toàn dữ liệu)
@@ -1409,9 +1527,9 @@ export const updatePost = async (req, res) => {
         category: resolvedCat || existing.category,
         coverImage: coverImage !== undefined ? coverImage : existing.coverImage,
         tags: finalTags,
-        author: author !== undefined ? author.trim() : existing.author,
-        authorJob: authorJob !== undefined ? authorJob.trim() : existing.authorJob,
-        views: views !== undefined && !isNaN(views) ? Math.max(0, parseInt(views, 10)) : existing.views,
+        author: isAdmin && author !== undefined ? String(author).trim() : existing.author,
+        authorJob: authorJob !== undefined ? String(authorJob).trim() : existing.authorJob,
+        views: isAdmin && views !== undefined && !isNaN(views) ? Math.max(0, parseInt(views, 10)) : existing.views,
         isPublished: isPublished !== undefined ? Boolean(isPublished) : existing.isPublished,
         showReactionCount: showReactionCount !== undefined ? Boolean(showReactionCount) : existing.showReactionCount,
         allowComments: allowComments !== undefined ? Boolean(allowComments) : (existing.allowComments !== undefined ? existing.allowComments : true),
@@ -1461,9 +1579,9 @@ export const updatePost = async (req, res) => {
           dbPost.mediaUrls = finalMediaUrls;
         }
         if (parsedTags !== undefined) dbPost.tags = finalTags;
-        if (author !== undefined && author.trim()) dbPost.author = author.trim();
-        if (authorJob !== undefined) dbPost.authorJob = authorJob.trim();
-        if (views !== undefined && !isNaN(views)) dbPost.views = Math.max(0, parseInt(views, 10));
+        if (isAdmin && author !== undefined && String(author).trim()) dbPost.author = String(author).trim();
+        if (authorJob !== undefined) dbPost.authorJob = String(authorJob).trim();
+        if (isAdmin && views !== undefined && !isNaN(views)) dbPost.views = Math.max(0, parseInt(views, 10));
         if (isPublished !== undefined) dbPost.isPublished = Boolean(isPublished);
         if (showReactionCount !== undefined) dbPost.showReactionCount = Boolean(showReactionCount);
         if (allowComments !== undefined) dbPost.allowComments = Boolean(allowComments);
@@ -1541,22 +1659,16 @@ export const deletePost = async (req, res) => {
       return sendError(res, { message: 'Không tìm thấy bài viết để xóa', status: 404 });
     }
 
-    const isAdmin = req.user?.role === 'admin' || req.user?.email === 'anthonyq012025@gmail.com';
+    const isAdmin = req.user?.role === 'admin';
     const currentUserId = req.user?._id ? String(req.user._id) : '';
     const currentUserName = (req.user?.name || '').trim().toLowerCase();
-    const currentUserEmail = (req.user?.email || '').trim().toLowerCase();
 
     const postUserId = targetPost.user ? String(targetPost.user._id || targetPost.user) : '';
     const postAuthor = (targetPost.author || '').trim().toLowerCase();
 
-    const postUserEmail = (targetPost.user?.email || '').trim().toLowerCase();
-
-    const isOwner = Boolean(
-      (currentUserId && postUserId && currentUserId === postUserId) ||
-      (currentUserName && postAuthor && currentUserName === postAuthor) ||
-      (currentUserEmail && postAuthor && currentUserEmail.split('@')[0] === postAuthor) ||
-      (currentUserEmail && postUserEmail && currentUserEmail === postUserEmail)
-    );
+    const isOwner = postUserId
+      ? Boolean(currentUserId && currentUserId === postUserId)
+      : Boolean(currentUserName && postAuthor && currentUserName === postAuthor);
 
     if (!isAdmin && !isOwner) {
       return sendError(res, { message: 'Bạn chỉ có quyền xóa bài viết do chính bạn đăng!', status: 403 });
@@ -1654,7 +1766,7 @@ export const getRecentPosts = async (req, res) => {
       });
     }
 
-    const dbRecent = await Post.find({ isPublished: true })
+    const dbRecent = await Post.find({ isPublished: true, ...PUBLIC_VISIBILITY_FILTER })
       .populate('category', 'name slug icon')
       .populate('user', 'name avatar jobTitle')
       .sort({ createdAt: -1 })

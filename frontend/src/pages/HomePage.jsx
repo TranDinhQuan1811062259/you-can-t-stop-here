@@ -88,7 +88,6 @@ export const HomePage = () => {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'oldest' | 'az' | 'za' | 'most_engaged' | 'least_engaged'
-  const [visibilityFilter, setVisibilityFilter] = useState('all'); // 'all' | 'public' | 'friends'
   const [selectedPostType, setSelectedPostType] = useState('all'); // 'all' | 'article' | 'photo' | 'video'
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
@@ -102,13 +101,12 @@ export const HomePage = () => {
   // Khi tag, tìm kiếm hoặc tiêu chí lọc thay đổi, reset về trang 1
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedTag, searchQuery, sortBy, visibilityFilter, selectedCategory, selectedPostType]);
+  }, [selectedTag, searchQuery, sortBy, selectedCategory, selectedPostType]);
 
   // Khi vừa đăng bài viết mới từ bất kỳ đâu (Header / Quick Dock / Trang Chủ): đặt về Mới nhất & làm mới danh sách mượt mà không reload
   useEffect(() => {
     const handlePostCreatedSync = () => {
       setSelectedPostType('all');
-      setVisibilityFilter('all');
       setSortBy('newest');
       setCurrentPage(1);
     };
@@ -123,7 +121,7 @@ export const HomePage = () => {
     tag: selectedTag,
     q: searchQuery,
     sort: sortBy,
-    visibility: visibilityFilter,
+    visibility: 'public',
     postType: selectedPostType !== 'all' ? selectedPostType : undefined,
     page: currentPage,
     limit: 6,
@@ -133,14 +131,12 @@ export const HomePage = () => {
     selectedCategory ||
       selectedTag ||
       searchQuery ||
-      selectedPostType !== 'all' ||
-      visibilityFilter !== 'all'
+      selectedPostType !== 'all'
   );
 
   const handleResetAllFilters = () => {
     setSelectedCategory('');
     setSelectedPostType('all');
-    setVisibilityFilter('all');
     setSortBy('newest');
     setCurrentPage(1);
     const nextParams = new URLSearchParams(searchParams);
@@ -430,9 +426,9 @@ export const HomePage = () => {
           </div>
         )}
 
-        {/* Thanh Công Cụ Bộ Lọc Sắp Xếp & Chế Độ Bài Viết (Mới nhất, Cũ nhất, A-Z, Tương tác...) */}
+        {/* Thanh Công Cụ Bộ Lọc Định Dạng & Sắp Xếp Bài Viết */}
         <div className="posts-filter-toolbar">
-          <div className="filter-toolbar-left" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="filter-toolbar-left">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span className="filter-label" style={{ minWidth: '70px', fontWeight: 600 }}>Định dạng:</span>
               <div className="filter-pill-group">
@@ -455,7 +451,7 @@ export const HomePage = () => {
                   type="button"
                   className={`filter-pill ${selectedPostType === 'photo' ? 'active' : ''}`}
                   onClick={() => setSelectedPostType('photo')}
-                  title="Chỉ hiển thị khoảnh khắc ảnh kèm status"
+                  title="Hiển thị dạng Lưới ảnh Khoảnh khắc"
                 >
                   📸 Khoảnh khắc ảnh
                 </button>
@@ -463,38 +459,9 @@ export const HomePage = () => {
                   type="button"
                   className={`filter-pill ${selectedPostType === 'video' ? 'active' : ''}`}
                   onClick={() => setSelectedPostType('video')}
-                  title="Chỉ hiển thị video & thước phim ngắn"
+                  title="Hiển thị dạng Reels Video ngắn"
                 >
                   🎬 Video ngắn
-                </button>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span className="filter-label" style={{ minWidth: '70px', fontWeight: 600 }}>Chế độ:</span>
-              <div className="filter-pill-group">
-                <button
-                  type="button"
-                  className={`filter-pill ${visibilityFilter === 'all' ? 'active' : ''}`}
-                  onClick={() => setVisibilityFilter('all')}
-                >
-                  Tất cả
-                </button>
-                <button
-                  type="button"
-                  className={`filter-pill ${visibilityFilter === 'public' ? 'active' : ''}`}
-                  onClick={() => setVisibilityFilter('public')}
-                  title="Chỉ hiển thị các bài viết công khai"
-                >
-                  🌐 Công khai
-                </button>
-                <button
-                  type="button"
-                  className={`filter-pill ${visibilityFilter === 'friends' ? 'active' : ''}`}
-                  onClick={() => setVisibilityFilter('friends')}
-                  title="Chỉ hiển thị các bài viết của bạn bè"
-                >
-                  👥 Chỉ bạn bè
                 </button>
               </div>
             </div>
@@ -564,13 +531,16 @@ export const HomePage = () => {
               </div>
             </div>
           ) : (
-            <>
-              <PostList posts={posts} />
+            <div
+              key={`feed-${selectedPostType}-${selectedCategory || 'all'}-${currentPage}`}
+              className="posts-feed-reveal"
+            >
+              <PostList posts={posts} layout={selectedPostType} />
               <Pagination
                 pagination={pagination}
                 onPageChange={handlePageChange}
               />
-            </>
+            </div>
           )}
         </SectionErrorBoundary>
       </section>
@@ -603,7 +573,6 @@ export const HomePage = () => {
             onPostCreated={(newPost) => {
               setIsCreateOpen(false);
               setSelectedPostType('all');
-              setVisibilityFilter('all');
               setSortBy('newest');
               setCurrentPage(1);
               window.dispatchEvent(new CustomEvent('freedom_post_created', { detail: { post: newPost } }));
