@@ -1,69 +1,24 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { uploadToCloudinary } from '../config/cloudinary.js';
+import { uploadToCloudinary, isCloudinaryConfigured } from '../config/cloudinary.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
 import { parseDocument } from '../utils/documentParser.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const uploadsDir = path.join(__dirname, '../../uploads');
-
-// Đảm bảo thư mục lưu trữ uploads cục bộ luôn sẵn sàng
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
-
 /**
- * Kiểm tra xem Cloudinary có được cấu hình hợp lệ hay chưa
- */
-const isCloudinaryConfigured = () => {
-  const name = process.env.CLOUDINARY_CLOUD_NAME;
-  const key = process.env.CLOUDINARY_API_KEY;
-  const secret = process.env.CLOUDINARY_API_SECRET;
-  return Boolean(
-    name &&
-    key &&
-    secret &&
-    name !== 'your_cloud_name' &&
-    key !== 'your_api_key' &&
-    secret !== 'your_api_secret'
-  );
-};
-
-/**
- * Lưu file buffer xuống ổ đĩa cục bộ (Lưu cả vào backend/uploads và frontend/public/uploads)
- */
-const saveFileLocally = (buffer, originalName = 'image.png') => {
-  const cleanName = originalName.replace(/[^a-zA-Z0-9.-]/g, '_');
-  const fileName = `${Date.now()}-${cleanName}`;
-  const filePath = path.join(uploadsDir, fileName);
-  fs.writeFileSync(filePath, buffer);
-
-  // Đồng thời lưu vào frontend/public/uploads để trình duyệt luôn xem được vĩnh viễn dù backend đang tắt
-  try {
-    const frontendUploadsDir = path.resolve(__dirname, '../../../frontend/public/uploads');
-    if (!fs.existsSync(frontendUploadsDir)) {
-      fs.mkdirSync(frontendUploadsDir, { recursive: true });
-    }
-    fs.writeFileSync(path.join(frontendUploadsDir, fileName), buffer);
-  } catch (err) {
-    console.warn('Lưu thư mục frontend/public/uploads:', err.message);
-  }
-
-  return `/uploads/${fileName}`;
-};
-
-/**
- * Tải ảnh hoặc video ngắn lên Cloudinary (resource_type: 'auto') hoặc Lưu trữ Cục bộ
+ * Tải ảnh hoặc video ngắn 100% lên Cloudinary (resource_type: 'auto'), tuyệt đối không fallback lưu ổ cứng cục bộ /uploads/...
  */
 export const uploadImage = async (req, res) => {
   try {
+    if (!isCloudinaryConfigured()) {
+      return sendError(res, {
+        message:
+          'Máy chủ chưa cấu hình biến môi trường Cloudinary (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET). Không thể lưu trữ ảnh hoặc video.',
+        status: 500,
+      });
+    }
+
     let fileBuffer = null;
-    let originalName = 'upload.png';
     let detectedType = 'image';
 
-    // 1. Nhận file từ FormData (Multer)
+    // 1. Nhận file từ FormData (Multer memoryStorage)
     if (req.file) {
       const mime = String(req.file.mimetype || '').toLowerCase();
       const isSafeImage = mime.startsWith('image/') && !mime.includes('svg');
@@ -75,21 +30,30 @@ export const uploadImage = async (req, res) => {
         });
       }
       fileBuffer = req.file.buffer;
-      originalName = req.file.originalname || 'upload.png';
       if (isSafeVideo) {
         detectedType = 'video';
       }
     } else if (req.body?.image || req.body?.media) {
-      // 2. Nhận file từ Base64 trong JSON body (fallback an toàn)
-      const rawPayload = String(req.body.media || req.body.image || '');
-      const videoMatch = rawPayload.match(/^data:(video\/[\w.+-]+);base64,/i);
+      // 2. Nhận file từ Base64 trong JSON body (fallback payload dạng chuỗi)
+      const rawPayload = String(req.body.media || req.body.image || '').trim();
+      const videoMatch = rawPayload.match(/^data:(video\/[\w.+-]+)(?:;[^;,]+)*;base64,/i);
+      const imageMatch = rawPayload.match(/^data:(image\/[\w.+-]+)(?:;[^;,]+)*;base64,/i);
+      if (rawPayload.startsWith('data:') && !videoMatch && !imageMatch) {
+        return sendError(res, {
+          message: 'Định dạng Base64 media không được hỗ trợ.',
+          status: 400,
+        });
+      }
+      if (imageMatch && imageMatch[1].toLowerCase().includes('svg')) {
+        return sendError(res, {
+          message: 'Không hỗ trợ tải lên ảnh SVG vì lý do an toàn.',
+          status: 400,
+        });
+      }
       const base64Data = rawPayload.replace(/^data:(image|video)\/[\w.+-]+(?:;[^;,]+)*;base64,/i, '');
       fileBuffer = Buffer.from(base64Data, 'base64');
       if (videoMatch) {
         detectedType = 'video';
-        originalName = req.body.fileName || 'video.webm';
-      } else {
-        originalName = req.body.fileName || 'image.png';
       }
     }
 
@@ -100,43 +64,20 @@ export const uploadImage = async (req, res) => {
       });
     }
 
-    // 3. Nếu đã cấu hình Cloudinary thật, tải lên Cloudinary (auto hỗ trợ image & video)
-    if (isCloudinaryConfigured()) {
-      try {
-        const result = await uploadToCloudinary(fileBuffer, 'you_cant_stop_here/posts');
-        return sendSuccess(res, {
-          message:
-            result.resource_type === 'video' || detectedType === 'video'
-              ? 'Tải video lên Cloudinary thành công'
-              : 'Tải ảnh lên Cloudinary thành công',
-          data: result,
-        });
-      } catch (cloudErr) {
-        console.warn('Lỗi Cloudinary, tự động lưu cục bộ:', cloudErr.message);
-      }
-    }
-
-    // 4. Nếu chưa cấu hình Cloudinary hoặc Cloudinary lỗi, lưu trực tiếp vào uploads cục bộ
-    const localUrl = saveFileLocally(fileBuffer, originalName);
+    // 3. Đẩy stream trực tiếp lên Cloudinary (auto hỗ trợ image & video) và trả về HTTPS secure_url
+    const result = await uploadToCloudinary(fileBuffer, 'you_cant_stop_here/posts');
 
     return sendSuccess(res, {
       message:
-        detectedType === 'video'
-          ? 'Đã lưu trữ video thành công trên máy chủ'
-          : 'Đã lưu trữ ảnh thành công trên máy chủ',
-      data: {
-        url: localUrl,
-        secure_url: localUrl,
-        public_id: localUrl,
-        resource_type: detectedType,
-        format: path.extname(originalName).replace('.', ''),
-        isLocal: true,
-      },
+        result.resource_type === 'video' || detectedType === 'video'
+          ? 'Tải video lên Cloudinary thành công'
+          : 'Tải ảnh lên Cloudinary thành công',
+      data: result,
     });
   } catch (error) {
-    console.error('Lỗi upload media:', error);
+    console.error('Lỗi upload media lên Cloudinary:', error);
     return sendError(res, {
-      message: error.message || 'Lỗi khi tải tệp đa phương tiện lên',
+      message: error.message || 'Không thể tải ảnh/video lên Cloudinary. Vui lòng thử lại.',
       status: 500,
     });
   }

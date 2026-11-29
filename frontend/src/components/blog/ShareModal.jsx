@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { postService } from '../../services/postService';
 import { chatService } from '../../services/chatService';
+import { sanitizeSafeMediaUrl, isVideoUrl } from '../../utils/safe-url';
 
 const DEFAULT_EMPTY_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2394a3b8'%3E%3Cpath fill-rule='evenodd' d='M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25zM12 7.5a3 3 0 100 6 3 3 0 000-6zm-6.75 10.5a7.48 7.48 0 0113.5 0 8.22 8.22 0 01-13.5 0z' clip-rule='evenodd'/%3E%3C/svg%3E";
 const getSafeAvatar = (av) => (av && !av.includes('man.jpg') && !av.includes('google_avatar')) ? av : DEFAULT_EMPTY_AVATAR;
@@ -139,9 +140,35 @@ export const ShareModal = ({ isOpen, onClose, post, onShareSuccess }) => {
 
         {/* Post Preview Card */}
         <div className="share-preview-card">
-          {post.coverImage && (
-            <img src={post.coverImage} alt={post.title} className="share-preview-img" />
-          )}
+          {(() => {
+            const rawShareMedia =
+              post.videoUrl ||
+              (Array.isArray(post.mediaUrls) && post.mediaUrls[0]) ||
+              post.coverImage ||
+              post.imageUrl ||
+              '';
+            const safeShareMedia = sanitizeSafeMediaUrl(rawShareMedia, '', {
+              allowRelative: true,
+              allowDataImage: true,
+              allowDataVideo: true,
+            });
+            if (!safeShareMedia) return null;
+            if (isVideoUrl(safeShareMedia, (post.postType || post.type) === 'video' ? 'video' : '')) {
+              return (
+                <video
+                  src={safeShareMedia}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="share-preview-img"
+                  style={{ background: '#0f172a', objectFit: 'cover' }}
+                />
+              );
+            }
+            return (
+              <img src={safeShareMedia} alt={post.title} className="share-preview-img" />
+            );
+          })()}
           <div className="share-preview-info">
             <span className="share-preview-tag">{post.category?.name || 'Tâm sự'}</span>
             <h4 className="share-preview-title">{post.title}</h4>

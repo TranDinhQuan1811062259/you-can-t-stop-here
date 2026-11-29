@@ -25,7 +25,7 @@ import { getHighestBadge } from '../utils/badgeHelper';
 import { ReadingProgressBar } from '../components/blog/ReadingProgressBar';
 import { calculateReadingTime } from '../utils/readingTime';
 import { prefetchUserProfile } from '../services/authService';
-import { sanitizeSafeMediaUrl, sanitizeSafeHref } from '../utils/safe-url';
+import { sanitizeSafeMediaUrl, sanitizeSafeHref, isVideoUrl } from '../utils/safe-url';
 
 export const PostDetailPage = () => {
   const { slug } = useParams();
@@ -1220,50 +1220,62 @@ export const PostDetailPage = () => {
               </div>
 
               {/* Media hiển thị: Video ngắn / Khoảnh khắc ảnh / Ảnh bìa bài viết */}
-              {(post.postType || post.type) === 'video' ? (
-                (() => {
-                  const vUrl = sanitizeSafeMediaUrl(
-                    post.videoUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '',
-                    '',
-                    { allowRelative: true, allowDataImage: false }
-                  );
-                  const ytId = extractYouTubeId(vUrl);
-                  if (ytId) {
-                    return (
-                      <div
+              {(() => {
+                const postFormat = post.postType || post.type || 'article';
+                const mediaItems = Array.isArray(post.mediaUrls) ? post.mediaUrls.filter(Boolean) : [];
+                const rawPrimaryMedia =
+                  postFormat === 'video'
+                    ? (post.videoUrl || mediaItems[0] || post.coverImage || '')
+                    : postFormat === 'photo'
+                    ? (post.imageUrl || mediaItems[0] || post.coverImage || '')
+                    : (post.coverImage || post.videoUrl || mediaItems[0] || '');
+
+                const safePrimaryMedia = sanitizeSafeMediaUrl(
+                  rawPrimaryMedia,
+                  postFormat === 'photo' ? '/images/office-night.jpg' : '',
+                  { allowRelative: true, allowDataImage: true, allowDataVideo: true }
+                );
+                const ytId = extractYouTubeId(safePrimaryMedia);
+
+                if (ytId) {
+                  return (
+                    <div
+                      style={{
+                        position: 'relative',
+                        paddingBottom: '56.25%',
+                        height: 0,
+                        overflow: 'hidden',
+                        borderRadius: '16px',
+                        marginBottom: '24px',
+                        boxShadow: '0 8px 30px rgba(0,0,0,0.3)',
+                        background: '#0f172a',
+                      }}
+                    >
+                      <iframe
+                        src={`https://www.youtube.com/embed/${ytId}`}
+                        title={post.title}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
                         style={{
-                          position: 'relative',
-                          paddingBottom: '56.25%',
-                          height: 0,
-                          overflow: 'hidden',
-                          borderRadius: '16px',
-                          marginBottom: '24px',
-                          boxShadow: '0 8px 30px rgba(0,0,0,0.3)',
-                          background: '#0f172a',
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          height: '100%',
+                          border: 0,
                         }}
-                      >
-                        <iframe
-                          src={`https://www.youtube.com/embed/${ytId}`}
-                          title={post.title}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                          style={{
-                            position: 'absolute',
-                            top: 0,
-                            left: 0,
-                            width: '100%',
-                            height: '100%',
-                            border: 0,
-                          }}
-                        />
-                      </div>
-                    );
-                  }
-                  if (!vUrl) return null;
+                      />
+                    </div>
+                  );
+                }
+
+                if (postFormat === 'video' || isVideoUrl(safePrimaryMedia)) {
+                  if (!safePrimaryMedia) return null;
                   return (
                     <div style={{ borderRadius: '16px', overflow: 'hidden', marginBottom: '24px', background: '#000000' }}>
                       <video
-                        src={vUrl}
+                        key={safePrimaryMedia}
+                        src={safePrimaryMedia}
                         controls
                         preload="metadata"
                         playsInline
@@ -1271,70 +1283,82 @@ export const PostDetailPage = () => {
                       />
                     </div>
                   );
-                })()
-              ) : (post.postType || post.type) === 'photo' ? (
-                <div style={{ marginBottom: '24px' }}>
-                  {post.mediaUrls && post.mediaUrls.length > 1 ? (
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
-                        gap: '12px',
-                        borderRadius: '16px',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {post.mediaUrls.map((rawImgUrl, idx) => {
-                        const safeImgUrl = sanitizeSafeMediaUrl(rawImgUrl, '/images/office-night.jpg', {
-                          allowRelative: true,
-                          allowDataImage: true,
-                        });
-                        return (
-                          <a
-                            key={idx}
-                            href={safeImgUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Bấm để mở ảnh kích thước lớn"
-                            style={{ display: 'block', overflow: 'hidden', borderRadius: '12px' }}
-                          >
-                            <img
-                              src={safeImgUrl}
-                              alt={`${post.title} - ${idx + 1}`}
-                              style={{ width: '100%', height: '320px', objectFit: 'cover', display: 'block', transition: 'transform 0.3s' }}
-                              onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.03)')}
-                              onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
-                            />
-                          </a>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <img
-                      src={sanitizeSafeMediaUrl(
-                        post.imageUrl || (post.mediaUrls && post.mediaUrls[0]) || post.coverImage || '/images/office-night.jpg',
-                        '/images/office-night.jpg',
-                        { allowRelative: true, allowDataImage: true }
+                }
+
+                if (postFormat === 'photo') {
+                  return (
+                    <div style={{ marginBottom: '24px' }}>
+                      {mediaItems.length > 1 ? (
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                            gap: '12px',
+                            borderRadius: '16px',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {mediaItems.map((rawMediaUrl, idx) => {
+                            const safeItemUrl = sanitizeSafeMediaUrl(rawMediaUrl, '/images/office-night.jpg', {
+                              allowRelative: true,
+                              allowDataImage: true,
+                              allowDataVideo: true,
+                            });
+                            if (isVideoUrl(safeItemUrl)) {
+                              return (
+                                <div key={idx} style={{ overflow: 'hidden', borderRadius: '12px', background: '#000000' }}>
+                                  <video
+                                    src={safeItemUrl}
+                                    controls
+                                    preload="metadata"
+                                    playsInline
+                                    style={{ width: '100%', height: '320px', objectFit: 'cover', display: 'block' }}
+                                  />
+                                </div>
+                              );
+                            }
+                            return (
+                              <a
+                                key={idx}
+                                href={safeItemUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Bấm để mở ảnh kích thước lớn"
+                                style={{ display: 'block', overflow: 'hidden', borderRadius: '12px' }}
+                              >
+                                <img
+                                  src={safeItemUrl}
+                                  alt={`${post.title} - ${idx + 1}`}
+                                  style={{ width: '100%', height: '320px', objectFit: 'cover', display: 'block', transition: 'transform 0.3s' }}
+                                  onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.03)')}
+                                  onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
+                                />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <img
+                          src={safePrimaryMedia || '/images/office-night.jpg'}
+                          alt={post.title}
+                          className="post-featured-image"
+                          style={{ borderRadius: '16px', maxHeight: '560px', objectFit: 'cover' }}
+                          onError={(e) => {
+                            if (!e.target.dataset.triedFallback) {
+                              e.target.dataset.triedFallback = '1';
+                              e.target.src = '/images/office-night.jpg';
+                            }
+                          }}
+                        />
                       )}
-                      alt={post.title}
-                      className="post-featured-image"
-                      style={{ borderRadius: '16px', maxHeight: '560px', objectFit: 'cover' }}
-                      onError={(e) => {
-                        if (!e.target.dataset.triedFallback) {
-                          e.target.dataset.triedFallback = '1';
-                          e.target.src = '/images/office-night.jpg';
-                        }
-                      }}
-                    />
-                  )}
-                </div>
-              ) : (
-                post.coverImage && (
+                    </div>
+                  );
+                }
+
+                if (!safePrimaryMedia) return null;
+                return (
                   <img
-                    src={sanitizeSafeMediaUrl(post.coverImage, '/images/office-night.jpg', {
-                      allowRelative: true,
-                      allowDataImage: true,
-                    })}
+                    src={safePrimaryMedia}
                     alt={post.title}
                     className="post-featured-image"
                     onError={(e) => {
@@ -1344,8 +1368,8 @@ export const PostDetailPage = () => {
                       }
                     }}
                   />
-                )
-              )}
+                );
+              })()}
 
               {/* Thanh Điều Khiển Không Gian Cảm Xúc & Âm Thanh Đặc Trưng */}
               <PostAtmosphereSoundBar atmosphere={postAtmosphere} postTitle={post.title} />
@@ -1683,23 +1707,66 @@ export const PostDetailPage = () => {
             <div className="sidebar-widget">
               <h3 className="widget-title">Tâm Sự Khác</h3>
               <div className="recent-posts-list">
-                {recentPosts.map((rPost) => (
-                  <div key={rPost._id} className="recent-post-item">
-                    <img
-                      src={rPost.coverImage || '/images/sun.jpg'}
-                      alt={rPost.title}
-                      className="recent-post-thumb"
-                    />
-                    <div className="recent-post-info">
-                      <Link to={`/post/${rPost.slug}`} className="recent-post-title">
-                        {rPost.title}
-                      </Link>
-                      <span className="recent-post-meta">
-                        💪 {rPost.cheersCount || 0} động viên
-                      </span>
+                {recentPosts.map((rPost) => {
+                  const rFormat = rPost.postType || rPost.type || 'article';
+                  const rFirstMedia =
+                    Array.isArray(rPost.mediaUrls) && rPost.mediaUrls[0]
+                      ? String(rPost.mediaUrls[0]).trim()
+                      : '';
+                  const rRawThumb =
+                    rFormat === 'video'
+                      ? (rPost.videoUrl || rFirstMedia || rPost.coverImage || '')
+                      : (rPost.imageUrl || rPost.coverImage || rFirstMedia || rPost.videoUrl || '');
+                  const rSafeThumb = sanitizeSafeMediaUrl(rRawThumb, '/images/sun.jpg', {
+                    allowRelative: true,
+                    allowDataImage: true,
+                    allowDataVideo: true,
+                  });
+                  const rYtId = extractYouTubeId(rSafeThumb);
+                  const rIsVideo =
+                    !rYtId &&
+                    isVideoUrl(rSafeThumb, rFormat === 'video' ? 'video' : '') &&
+                    !rSafeThumb.endsWith('/images/sun.jpg');
+
+                  return (
+                    <div key={rPost._id} className="recent-post-item">
+                      {rIsVideo ? (
+                        <video
+                          src={rSafeThumb}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="recent-post-thumb"
+                          style={{ background: '#0f172a' }}
+                        />
+                      ) : (
+                        <img
+                          src={
+                            rYtId
+                              ? `https://img.youtube.com/vi/${rYtId}/hqdefault.jpg`
+                              : rSafeThumb || '/images/sun.jpg'
+                          }
+                          alt={rPost.title}
+                          className="recent-post-thumb"
+                          onError={(e) => {
+                            if (!e.target.dataset.triedFallback) {
+                              e.target.dataset.triedFallback = '1';
+                              e.target.src = '/images/sun.jpg';
+                            }
+                          }}
+                        />
+                      )}
+                      <div className="recent-post-info">
+                        <Link to={`/post/${rPost.slug}`} className="recent-post-title">
+                          {rPost.title}
+                        </Link>
+                        <span className="recent-post-meta">
+                          💪 {rPost.cheersCount || 0} động viên
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </aside>

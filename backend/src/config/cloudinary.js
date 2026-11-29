@@ -1,15 +1,37 @@
 /**
- * Cấu hình Cloudinary và tiện ích upload ảnh
+ * Kiểm tra xem các biến môi trường Cloudinary đã được cấu hình hợp lệ hay chưa
+ */
+export const isCloudinaryConfigured = () => {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+
+  return Boolean(
+    cloudName &&
+      apiKey &&
+      apiSecret &&
+      cloudName !== 'your_cloud_name' &&
+      apiKey !== 'your_api_key' &&
+      apiSecret !== 'your_api_secret'
+  );
+};
+
+/**
+ * Cấu hình Cloudinary và tải buffer ảnh/video trực tiếp qua Stream (resource_type: 'auto')
  */
 export const uploadToCloudinary = async (fileBuffer, folder = 'you_cant_stop_here') => {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
 
-  if (!cloudName || !apiKey || !apiSecret) {
+  if (!isCloudinaryConfigured()) {
     throw new Error(
-      'Chưa cấu hình tài khoản Cloudinary! Vui lòng điền CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET vào file backend/.env'
+      'Chưa cấu hình tài khoản Cloudinary! Vui lòng thiết lập CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY và CLOUDINARY_API_SECRET.'
     );
+  }
+
+  if (!fileBuffer || fileBuffer.length === 0) {
+    throw new Error('Buffer tệp rỗng, không thể tải lên Cloudinary.');
   }
 
   try {
@@ -28,9 +50,13 @@ export const uploadToCloudinary = async (fileBuffer, folder = 'you_cant_stop_her
         {
           folder,
           resource_type: 'auto',
+          timeout: 120000,
         },
         (error, result) => {
           if (error) return reject(error);
+          if (!result?.secure_url || !String(result.secure_url).startsWith('https://')) {
+            return reject(new Error('Cloudinary không trả về đường dẫn HTTPS secure_url hợp lệ.'));
+          }
           resolve({
             url: result.secure_url,
             secure_url: result.secure_url,

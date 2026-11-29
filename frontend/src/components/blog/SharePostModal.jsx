@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { postService } from '../../services/postService';
 import { useAuth } from '../../context/AuthContext';
 import { playClickSound } from '../../utils/soundEffects';
+import { sanitizeSafeMediaUrl, isVideoUrl } from '../../utils/safe-url';
 
 export const SharePostModal = ({ isOpen, onClose, post, onShareSuccess }) => {
   const { user, isAuthenticated, openLoginModal } = useAuth();
@@ -149,9 +150,35 @@ export const SharePostModal = ({ isOpen, onClose, post, onShareSuccess }) => {
 
         {/* Khung xem trước tóm tắt bài viết */}
         <div className="share-preview-card">
-          {post.coverImage && (
-            <img src={post.coverImage} alt={post.title} className="share-preview-thumb" />
-          )}
+          {(() => {
+            const rawShareMedia =
+              post.videoUrl ||
+              (Array.isArray(post.mediaUrls) && post.mediaUrls[0]) ||
+              post.coverImage ||
+              post.imageUrl ||
+              '';
+            const safeShareMedia = sanitizeSafeMediaUrl(rawShareMedia, '', {
+              allowRelative: true,
+              allowDataImage: true,
+              allowDataVideo: true,
+            });
+            if (!safeShareMedia) return null;
+            if (isVideoUrl(safeShareMedia, (post.postType || post.type) === 'video' ? 'video' : '')) {
+              return (
+                <video
+                  src={safeShareMedia}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="share-preview-thumb"
+                  style={{ background: '#0f172a', objectFit: 'cover' }}
+                />
+              );
+            }
+            return (
+              <img src={safeShareMedia} alt={post.title} className="share-preview-thumb" />
+            );
+          })()}
           <div className="share-preview-info">
             <span className="share-preview-author">Tác giả: {post.author || 'Thành viên'}</span>
             <h5 className="share-preview-title">{post.title}</h5>

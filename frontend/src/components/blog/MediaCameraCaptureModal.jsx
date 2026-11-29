@@ -288,7 +288,7 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
       timerIntervalRef.current = null;
     }
 
-    if (mediaRecorderRef.current && isRecording) {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
     }
@@ -303,15 +303,23 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
     revokeRecordedVideoUrl();
     setRecordedVideoBlob(null);
     setRecordedVideoUrl(null);
+    setCameraError('');
 
     try {
-      const options = { mimeType: 'video/webm;codecs=vp9,opus' };
-      let recorder;
-      try {
-        recorder = new MediaRecorder(activeStream, options);
-      } catch (e) {
-        recorder = new MediaRecorder(activeStream);
-      }
+      const candidateMimeTypes = [
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp9,opus',
+        'video/webm',
+        'video/mp4',
+      ];
+      const supportedMimeType =
+        typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateMimeTypes.find((mime) => MediaRecorder.isTypeSupported(mime))
+          : '';
+
+      const recorder = supportedMimeType
+        ? new MediaRecorder(activeStream, { mimeType: supportedMimeType })
+        : new MediaRecorder(activeStream);
 
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
@@ -320,7 +328,14 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+        const chunkMimeType = recordedChunksRef.current[0]?.type || '';
+        const finalMimeType = recorder.mimeType || supportedMimeType || chunkMimeType || 'video/webm';
+        const blob = new Blob(recordedChunksRef.current, { type: finalMimeType });
+        if (!blob || blob.size === 0) {
+          setCameraError('Không thu được khung hình video từ Webcam. Vui lòng quay tối thiểu 1 giây rồi dừng.');
+          setIsRecording(false);
+          return;
+        }
         const url = URL.createObjectURL(blob);
         revokeRecordedVideoUrl();
         recordedVideoUrlRef.current = url;
@@ -346,7 +361,7 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
         });
       }, 1000);
     } catch (err) {
-      alert('Không thể bắt đầu quay video: ' + err.message);
+      setCameraError('Không thể bắt đầu quay video: ' + err.message);
     }
   };
 
@@ -571,10 +586,13 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
             /* Xem Lại Video Vừa Quay */
             <div style={{ width: '100%', height: '100%', position: 'relative' }}>
               <video
+                key={recordedVideoUrl}
                 src={recordedVideoUrl}
                 controls
                 autoPlay
+                muted
                 playsInline
+                preload="metadata"
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
               <div

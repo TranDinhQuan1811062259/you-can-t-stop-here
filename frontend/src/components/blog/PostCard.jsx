@@ -12,7 +12,7 @@ import { PostCardIdleOverlay } from './PostCardIdleOverlay';
 import { getHighestBadge } from '../../utils/badgeHelper';
 import { extractYouTubeId } from '../../utils/contentFormatter';
 import { calculateReadingTime } from '../../utils/readingTime';
-import { sanitizeSafeMediaUrl } from '../../utils/safe-url';
+import { sanitizeSafeMediaUrl, isVideoUrl } from '../../utils/safe-url';
 import { AuthorQuickPeekWrapper } from '../profile/AuthorQuickPeekCard';
 
 const EditPostModal = lazy(() => import('./EditPostModal').then((m) => ({ default: m.EditPostModal || m.default })));
@@ -240,27 +240,25 @@ export const PostCard = ({ post }) => {
   // Xử lý định dạng bài viết đa phương tiện (article, photo, video)
   const postFormat = post.postType || post.type || 'article';
   const rawMediaFirst = Array.isArray(post.mediaUrls) && post.mediaUrls[0] ? String(post.mediaUrls[0]).trim() : '';
-  const videoSource = sanitizeSafeMediaUrl(
-    post.videoUrl || rawMediaFirst || post.coverImage || '',
-    '',
-    { allowRelative: true, allowDataImage: false }
+  const rawPrimaryMedia =
+    postFormat === 'video'
+      ? (post.videoUrl || rawMediaFirst || post.coverImage || '')
+      : postFormat === 'photo'
+      ? (post.imageUrl || rawMediaFirst || post.coverImage || '')
+      : (post.coverImage || post.videoUrl || rawMediaFirst || '');
+
+  const primaryMediaUrl = sanitizeSafeMediaUrl(
+    rawPrimaryMedia || (postFormat === 'video' ? '' : '/images/office-night.jpg'),
+    postFormat === 'video' ? '' : '/images/office-night.jpg',
+    { allowRelative: true, allowDataImage: true, allowDataVideo: true }
   );
-  const ytVideoId = postFormat === 'video' ? extractYouTubeId(videoSource) : null;
+  const ytVideoId = extractYouTubeId(primaryMediaUrl);
   const isDirectVideo =
-    postFormat === 'video' &&
-    Boolean(videoSource) &&
     !ytVideoId &&
-    !videoSource.endsWith('/images/sun.jpg');
-  const photoSource = sanitizeSafeMediaUrl(
-    post.imageUrl || rawMediaFirst || post.coverImage || '/images/office-night.jpg',
-    '/images/office-night.jpg',
-    { allowRelative: true, allowDataImage: true }
-  );
-  const articleCoverSource = sanitizeSafeMediaUrl(
-    post.coverImage || '/images/office-night.jpg',
-    '/images/office-night.jpg',
-    { allowRelative: true, allowDataImage: true }
-  );
+    Boolean(primaryMediaUrl) &&
+    isVideoUrl(primaryMediaUrl, postFormat === 'video' ? 'video' : '') &&
+    !primaryMediaUrl.endsWith('/images/sun.jpg') &&
+    !primaryMediaUrl.endsWith('/images/office-night.jpg');
   const photoCount = post.mediaUrls && Array.isArray(post.mediaUrls) ? post.mediaUrls.length : 1;
 
   return (
@@ -275,8 +273,8 @@ export const PostCard = ({ post }) => {
       <PostCardIdleOverlay />
 
       <div className="card-img-wrap">
-        {/* Render media theo định dạng bài viết */}
-        {postFormat === 'video' && ytVideoId ? (
+        {/* Render media theo định dạng bài viết hoặc URL video thực tế */}
+        {ytVideoId ? (
           <div
             className="card-video-frame"
             style={{
@@ -302,7 +300,7 @@ export const PostCard = ({ post }) => {
               }}
             />
           </div>
-        ) : postFormat === 'video' && isDirectVideo ? (
+        ) : isDirectVideo ? (
           <div
             className="card-video-frame"
             style={{
@@ -314,8 +312,10 @@ export const PostCard = ({ post }) => {
             }}
           >
             <video
-              src={videoSource}
+              key={primaryMediaUrl}
+              src={primaryMediaUrl}
               controls
+              muted
               preload="metadata"
               playsInline
               style={{
@@ -329,7 +329,7 @@ export const PostCard = ({ post }) => {
         ) : (
           <Link to={`/post/${post.slug}`} className="card-img-link" title={post.title}>
             <img
-              src={postFormat === 'photo' ? photoSource : articleCoverSource}
+              src={primaryMediaUrl || '/images/office-night.jpg'}
               alt={post.title}
               className={`card-img ${postFormat === 'photo' ? 'card-photo-img' : ''}`}
               loading="lazy"

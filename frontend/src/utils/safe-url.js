@@ -96,9 +96,10 @@ export const sanitizeSafePreviewMediaUrl = (rawUrl, fallback = '') =>
   });
 
 /**
- * Nhận diện URL hoặc dữ liệu media có phải là Video hay không (để hiển thị <video> thay vì <img>)
+ * Nhận diện URL hoặc dữ liệu media có phải là Video trực tiếp hay không (.mp4, .webm, .mov, .ogg, /video/upload/, data:video/)
+ * Giúp hiển thị đúng thẻ <video> thay vì <img> gây vỡ ảnh.
  */
-export const isVideoMediaUrl = (rawUrl, mediaTypeHint = '') => {
+export const isVideoUrl = (rawUrl, mediaTypeHint = '') => {
   if (mediaTypeHint === 'video') return true;
   if (!rawUrl || typeof rawUrl !== 'string') return false;
   const clean = rawUrl.trim();
@@ -106,10 +107,11 @@ export const isVideoMediaUrl = (rawUrl, mediaTypeHint = '') => {
   const lower = clean.toLowerCase();
   if (lower.startsWith('data:video/')) return true;
   if (/\/video\/upload\//i.test(clean)) return true;
-  if (/\.(mp4|webm|ogg|mov|m4v)(?:$|[?#])/i.test(clean)) return true;
-  if (/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)/i.test(clean)) return true;
+  if (/\.(mp4|webm|ogg|mov|m4v|mkv)(?:$|[?#])/i.test(clean)) return true;
   return false;
 };
+
+export const isVideoMediaUrl = isVideoUrl;
 
 /**
  * Chuẩn hóa liên kết href an toàn (chặn javascript:, vbscript:, data:)
