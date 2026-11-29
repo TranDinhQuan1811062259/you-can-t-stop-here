@@ -16,6 +16,11 @@ import { getActiveSeason } from '../../utils/seasonUtils';
 import { eventService } from '../../services/eventService';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import {
+  isSafePreviewMediaUrl,
+  sanitizeSafePreviewMediaUrl,
+  isVideoMediaUrl,
+} from '../../utils/safe-url';
 
 const DEFAULT_FALLBACK_CATEGORIES = [
   { _id: 'cat_work_life', name: 'Công Sở & Sự Nghiệp', icon: '💼', slug: 'cong-so' },
@@ -73,6 +78,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
   const location = useLocation();
   const prevPathnameRef = useRef(location.pathname);
   const localMediaPreviewRef = useRef('');
+  const pendingUploadFileRef = useRef({ type: '', file: null });
   const videoFileInputRef = useRef(null);
 
   const { isOnline, isOffline } = useNetworkStatus();
@@ -298,6 +304,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
       prevPathnameRef.current = location.pathname;
       if (isOpen) {
         setIsCoverCameraOpen(false);
+        pendingUploadFileRef.current = { type: '', file: null };
         revokeLocalPreview();
         if (onClose) onClose();
       }
@@ -307,9 +314,11 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
   useEffect(() => {
     if (!isOpen) {
       setIsCoverCameraOpen(false);
+      pendingUploadFileRef.current = { type: '', file: null };
       revokeLocalPreview();
     }
     return () => {
+      pendingUploadFileRef.current = { type: '', file: null };
       revokeLocalPreview();
     };
   }, [isOpen, revokeLocalPreview]);
@@ -329,6 +338,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
       coverImage: '',
     }));
     setVideoUrlInput('');
+    pendingUploadFileRef.current = { type: '', file: null };
     setLocalPreview('', '');
     setHasRestoredDraft(false);
     setInfoMsg('✓ Đã xóa bản nháp thành công. Bạn có thể bắt đầu bài viết mới.');
@@ -344,6 +354,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     setUploadingCover(true);
     setCompressingCover(true);
 
+    let fileForUpload = rawFile;
     try {
       const compressedFile = await compressImageFile(rawFile, {
         maxWidth: 1600,
@@ -352,33 +363,36 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
         initialQuality: 0.82,
         minQuality: 0.65,
       });
+      fileForUpload = compressedFile;
 
       const originalSizeKB = Math.round(rawFile.size / 1024);
       const newSizeKB = Math.round(compressedFile.size / 1024);
       const compressionNote =
         originalSizeKB > newSizeKB ? ` (${originalSizeKB}KB ➔ ${newSizeKB}KB)` : '';
 
+      pendingUploadFileRef.current = { type: 'image', file: fileForUpload };
       try {
-        const previewObjUrl = URL.createObjectURL(compressedFile);
+        const previewObjUrl = URL.createObjectURL(fileForUpload);
         setLocalPreview('image', previewObjUrl);
       } catch (_) {}
       setCompressingCover(false);
 
-      const uploadResult = await uploadService.uploadMedia(compressedFile);
+      const uploadResult = await uploadService.uploadMedia(fileForUpload);
       const remoteUrl = uploadResult?.secure_url || uploadResult?.url || '';
       if (!remoteUrl) {
         throw new Error('Máy chủ không trả về đường dẫn ảnh hợp lệ.');
       }
 
+      pendingUploadFileRef.current = { type: '', file: null };
       setFormData((prev) => ({ ...prev, coverImage: remoteUrl }));
       setLocalPreview('', '');
       setInfoMsg(`✓ Đã tối ưu${compressionNote} và tải ${successLabel} lên đám mây thành công!`);
     } catch (err) {
-      setLocalPreview('', '');
+      pendingUploadFileRef.current = { type: 'image', file: fileForUpload };
       setErrorMsg(
         err?.response?.data?.message ||
           err?.message ||
-          'Không thể tải ảnh lên máy chủ. Vui lòng thử lại hoặc dán liên kết ảnh.'
+          'Chưa thể tải ảnh lên đám mây ngay lúc này — hệ thống sẽ thử tải lại khi bạn bấm Đăng bài.'
       );
       setInfoMsg('');
     } finally {
@@ -397,6 +411,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     setErrorMsg('');
     setInfoMsg('🎬 Đang tải thước phim ngắn lên Cloudinary...');
     setUploadingCover(true);
+    pendingUploadFileRef.current = { type: 'video', file: rawVideoFile };
 
     try {
       try {
@@ -410,15 +425,15 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
         throw new Error('Máy chủ không trả về đường dẫn video hợp lệ.');
       }
 
+      pendingUploadFileRef.current = { type: '', file: null };
       setVideoUrlInput(remoteUrl);
       setLocalPreview('', '');
       setInfoMsg(`✓ Đã tải ${successLabel} lên Cloudinary thành công!`);
     } catch (err) {
-      setLocalPreview('', '');
       setErrorMsg(
         err?.response?.data?.message ||
           err?.message ||
-          'Không thể tải video lên máy chủ. Vui lòng thử lại hoặc dán liên kết YouTube/MP4.'
+          'Chưa thể tải video lên Cloudinary ngay — hệ thống sẽ tự động tải lên khi bạn bấm Đăng bài.'
       );
       setInfoMsg('');
     } finally {
@@ -442,12 +457,14 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
 
   const handleRemoveCover = () => {
     setFormData((prev) => ({ ...prev, coverImage: '' }));
+    pendingUploadFileRef.current = { type: '', file: null };
     setLocalPreview('', '');
     setInfoMsg('');
   };
 
   const handleRemoveVideo = () => {
     setVideoUrlInput('');
+    pendingUploadFileRef.current = { type: '', file: null };
     setLocalPreview('', '');
     setInfoMsg('');
   };
@@ -830,18 +847,26 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     let finalTitle = formData.title?.trim() || '';
     let finalSummary = formData.summary?.trim() || '';
     let finalContent = formData.content?.trim() || '';
-    let finalCover = formData.coverImage?.trim() || '';
-    let finalMediaUrls = [];
+    let finalCover =
+      localMediaPreview.type === 'image' && localMediaPreview.url && !formData.coverImage
+        ? localMediaPreview.url
+        : formData.coverImage?.trim() || '';
+    const rawVideoCandidate =
+      postFormat === 'video'
+        ? (videoUrlInput.trim() ||
+            (localMediaPreview.type === 'video' && localMediaPreview.url ? localMediaPreview.url : '') ||
+            finalCover)
+        : '';
 
-    // Chặn tuyệt đối trường hợp dữ liệu Base64 khổng lồ còn sót lại
-    if (
-      finalCover.startsWith('data:video') ||
-      (finalCover.startsWith('data:') && finalCover.length > 100000) ||
-      videoUrlInput.trim().startsWith('data:video')
-    ) {
-      setErrorMsg('Ảnh/Video chưa được tải lên máy chủ đám mây (Cloudinary). Vui lòng tải lại tệp trước khi đăng!');
+    const activeMediaCandidate = postFormat === 'video' ? rawVideoCandidate : finalCover;
+    if (activeMediaCandidate && !isSafePreviewMediaUrl(activeMediaCandidate)) {
+      setErrorMsg(
+        'Đường dẫn media không hợp lệ hoặc không an toàn (chỉ cho phép HTTPS, tệp ảnh/video tải lên hoặc link YouTube).'
+      );
       return;
     }
+
+    let finalMediaUrls = [];
 
     // Validation riêng theo từng định dạng bài viết
     if (postFormat === 'photo') {
@@ -873,13 +898,12 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
         setErrorMsg(`Chú thích video ngắn tối đa 250 ký tự (Hiện tại: ${finalContent.length} ký tự)!`);
         return;
       }
-      const vidUrl = videoUrlInput.trim() || finalCover;
-      if (!vidUrl) {
+      if (!rawVideoCandidate) {
         setErrorMsg('Thước phim ngắn bắt buộc phải có đường dẫn Video hoặc quay/tải Video từ thiết bị!');
         return;
       }
-      finalCover = vidUrl;
-      finalMediaUrls = [vidUrl];
+      finalCover = rawVideoCandidate;
+      finalMediaUrls = [rawVideoCandidate];
       if (!finalTitle) {
         finalTitle = finalContent.slice(0, 40) + (finalContent.length > 40 ? '...' : '');
       }
@@ -900,20 +924,27 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     // 🛡️ BẢO VỆ KHI NGOẠI TUYẾN (OFFLINE RESILIENCE)
     if (isOffline) {
       try {
+        const offlineSafeMedia =
+          finalCover && !finalCover.startsWith('data:') && !finalCover.startsWith('blob:')
+            ? finalCover
+            : '';
         const offlineQueueItem = {
           postType: postFormat,
           type: postFormat,
-          mediaUrls: finalMediaUrls,
-          imageUrl: postFormat !== 'video' && !finalCover.startsWith('data:') ? finalCover : '',
-          videoUrl: postFormat === 'video' && !finalCover.startsWith('data:') ? finalCover : '',
+          mediaUrls: offlineSafeMedia ? [offlineSafeMedia] : [],
+          imageUrl: postFormat !== 'video' ? offlineSafeMedia : '',
+          videoUrl: postFormat === 'video' ? offlineSafeMedia : '',
           caption: postFormat !== 'article' ? finalContent : '',
           title: finalTitle,
           summary: finalSummary,
           content: finalContent,
           category: currentCategory,
-          coverImage: finalCover.startsWith('data:') ? undefined : finalCover || undefined,
+          coverImage: offlineSafeMedia || undefined,
           tags: formData.tags || '',
-          videoUrlInput,
+          videoUrlInput:
+            videoUrlInput && !videoUrlInput.startsWith('data:') && !videoUrlInput.startsWith('blob:')
+              ? videoUrlInput
+              : '',
           showReactionCount: formData.showReactionCount,
           allowComments: formData.allowComments,
           audioMood: formData.audioMood || 'auto',
@@ -940,6 +971,64 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     setErrorMsg('');
 
     try {
+      // Nếu người dùng đang giữ tệp preview cục bộ (blob: / data: từ Webcam hoặc chọn file) -> tự động đẩy lên Cloudinary trước khi lưu MongoDB
+      const pendingUpload = pendingUploadFileRef.current;
+      const needsCloudUpload =
+        (pendingUpload?.file && (pendingUpload.mediaType === postFormat || postFormat !== 'video')) ||
+        finalCover.startsWith('blob:') ||
+        finalCover.startsWith('data:');
+
+      if (needsCloudUpload && (postFormat !== 'video' || !rawVideoCandidate || rawVideoCandidate.startsWith('blob:') || rawVideoCandidate.startsWith('data:') || pendingUpload?.mediaType === 'video')) {
+        let uploadCandidate = pendingUpload?.file || null;
+        if (!uploadCandidate && (finalCover.startsWith('blob:') || finalCover.startsWith('data:'))) {
+          const blob = await fetch(finalCover).then((r) => r.blob());
+          const isVid = postFormat === 'video' || blob.type.startsWith('video/');
+          uploadCandidate = new File(
+            [blob],
+            `media-${Date.now()}.${isVid ? 'webm' : 'jpg'}`,
+            { type: blob.type || (isVid ? 'video/webm' : 'image/jpeg') }
+          );
+        }
+
+        if (uploadCandidate) {
+          const isVideoTarget = postFormat === 'video' || uploadCandidate.type?.startsWith('video/');
+          const preparedFile = isVideoTarget
+            ? uploadCandidate
+            : await compressImageFile(uploadCandidate, {
+                maxWidth: 1600,
+                maxHeight: 1600,
+                maxSizeBytes: 800 * 1024,
+                initialQuality: 0.82,
+                minQuality: 0.65,
+              });
+          const uploadRes = await uploadService.uploadMedia(preparedFile);
+          const remoteUrl = uploadRes?.secure_url || uploadRes?.url;
+          if (!remoteUrl) {
+            throw new Error('Không nhận được đường dẫn Cloudinary sau khi tải media lên.');
+          }
+          finalCover = remoteUrl;
+          finalMediaUrls = [remoteUrl];
+          pendingUploadFileRef.current = null;
+          revokeLocalMediaPreview();
+          if (isVideoTarget) {
+            setVideoUrlInput(remoteUrl);
+          } else {
+            setFormData((prev) => ({ ...prev, coverImage: remoteUrl }));
+          }
+        }
+      }
+
+      if (
+        finalCover &&
+        (finalCover.startsWith('blob:') ||
+          finalCover.startsWith('data:video') ||
+          (finalCover.startsWith('data:') && finalCover.length > 100000))
+      ) {
+        setErrorMsg('Ảnh/Video chưa được tải lên máy chủ đám mây (Cloudinary). Vui lòng thử tải lại tệp trước khi đăng!');
+        setLoading(false);
+        return;
+      }
+
       // Tự động chèn dấu chấm vào từ ngữ nhạy cảm (ví dụ Die -> D.I.E, chết -> c.h.ế.t)
       const cleanTitle = maskSensitiveText(finalTitle);
       const cleanSummary = maskSensitiveText(finalSummary);
@@ -984,15 +1073,19 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     }
   };
 
-  const activePhotoPreviewSrc =
+  const activePhotoPreviewSrc = sanitizeSafePreviewMediaUrl(
     localMediaPreview.type === 'image' && localMediaPreview.url
       ? localMediaPreview.url
-      : formData.coverImage;
+      : formData.coverImage,
+    ''
+  );
 
-  const activeVideoPreviewSrc =
+  const activeVideoPreviewSrc = sanitizeSafePreviewMediaUrl(
     localMediaPreview.type === 'video' && localMediaPreview.url
       ? localMediaPreview.url
-      : videoUrlInput.trim();
+      : videoUrlInput.trim(),
+    ''
+  );
 
   const modalContent = (
     <div className="modal-backdrop app-modal-backdrop-top create-post-backdrop" onClick={onClose}>
@@ -1414,6 +1507,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
               {activeVideoPreviewSrc && !activeVideoPreviewSrc.includes('youtube.com') && !activeVideoPreviewSrc.includes('youtu.be') && (
                 <div className="cover-preview-box" style={{ marginTop: '10px', background: '#000' }}>
                   <video
+                    key={activeVideoPreviewSrc}
                     src={activeVideoPreviewSrc}
                     controls
                     playsInline
@@ -1489,15 +1583,26 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
 
               {activePhotoPreviewSrc && (
                 <div className="cover-preview-box">
-                  <img
-                    src={activePhotoPreviewSrc}
-                    alt="Ảnh khoảnh khắc đã chọn"
-                    className="cover-preview-img"
-                  />
+                  {isVideoMediaUrl(activePhotoPreviewSrc) ? (
+                    <video
+                      key={activePhotoPreviewSrc}
+                      src={activePhotoPreviewSrc}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      style={{ width: '100%', maxHeight: '260px', display: 'block', borderRadius: '8px', background: '#000' }}
+                    />
+                  ) : (
+                    <img
+                      src={activePhotoPreviewSrc}
+                      alt="Ảnh khoảnh khắc đã chọn"
+                      className="cover-preview-img"
+                    />
+                  )}
                   <button
                     type="button"
                     className="cover-remove-btn"
-                    title="Xóa ảnh"
+                    title="Xóa media"
                     onClick={handleRemoveCover}
                   >
                     ✕
@@ -1844,6 +1949,8 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
               localStorage.removeItem(OFFLINE_QUEUE_KEY);
               window.dispatchEvent(new Event('freedom_offline_queue_updated'));
             } catch (_) {}
+            pendingUploadFileRef.current = null;
+            revokeLocalMediaPreview();
             setHasRestoredDraft(false);
             window.dispatchEvent(new Event('post_updated'));
             if (onPostCreated) {

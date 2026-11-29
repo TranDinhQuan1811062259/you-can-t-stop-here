@@ -1,18 +1,25 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { postService } from '../../services/postService';
 import { categoryService } from '../../services/categoryService';
 import { uploadService } from '../../services/uploadService';
 import { RichVisualEditor } from './RichVisualEditor';
 import { MediaCameraCaptureModal } from './MediaCameraCaptureModal';
-import { formatPostContent } from '../../utils/contentFormatter';
+import { formatPostContent, extractYouTubeId } from '../../utils/contentFormatter';
 import { maskSensitiveText, analyzeContentSafety } from '../../utils/sensitiveFilter';
 import { PostAtmosphereSelector } from './PostAtmosphereSelector';
 import { PersonalMusicFormInput } from './PersonalMusicFormInput';
 import { AsmrKeyboardToggle } from '../common/AsmrKeyboardToggle';
 import { compressImageFile } from '../../utils/imageCompressor';
+import {
+  isSafePreviewMediaUrl,
+  sanitizeSafePreviewMediaUrl,
+  isVideoMediaUrl,
+} from '../../utils/safe-url';
 
 export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
+  const location = useLocation();
   const [categories, setCategories] = useState([]);
   const [formData, setFormData] = useState({
     title: '',
@@ -50,8 +57,15 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
   const [activeTab, setActiveTab] = useState('edit');
   const [uploadingCover, setUploadingCover] = useState(false);
   const [isCoverCameraOpen, setIsCoverCameraOpen] = useState(false);
+  const [cameraInitialTab, setCameraInitialTab] = useState('photo');
+  const [pendingMedia, setPendingMedia] = useState({ file: null, previewUrl: '', mediaType: '' });
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const pendingPreviewUrlRef = useRef('');
+  const lastPathnameRef = useRef(location.pathname);
+  const coverFileInputRef = useRef(null);
+  const videoFileInputRef = useRef(null);
 
   // Quản lý tạo thể loại bài viết mới trực tiếp
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
@@ -59,6 +73,27 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
   const [newCatIcon, setNewCatIcon] = useState('🌍');
   const [newCatDesc, setNewCatDesc] = useState('');
   const [creatingCatLoading, setCreatingCatLoading] = useState(false);
+
+  const revokePendingMedia = useCallback(() => {
+    if (pendingPreviewUrlRef.current && pendingPreviewUrlRef.current.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(pendingPreviewUrlRef.current);
+      } catch (_) {}
+    }
+    pendingPreviewUrlRef.current = '';
+    setPendingMedia({ file: null, previewUrl: '', mediaType: '' });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingPreviewUrlRef.current && pendingPreviewUrlRef.current.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(pendingPreviewUrlRef.current);
+        } catch (_) {}
+      }
+      pendingPreviewUrlRef.current = '';
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -68,14 +103,22 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
         .catch((err) => console.warn('Lỗi lấy danh mục:', err));
 
       if (post) {
+        const postType = post.postType || post.type || 'article';
+        const initialMedia =
+          postType === 'video'
+            ? (post.videoUrl || post.mediaUrls?.[0] || post.coverImage || '')
+            : (post.imageUrl || post.mediaUrls?.[0] || post.coverImage || '');
+
+        revokePendingMedia();
+        setCameraInitialTab(postType === 'video' ? 'video' : 'photo');
         setFormData({
           title: post.title || '',
-          author: post.author || post.user?.name || 'Trần Đình Quân',
-          authorJob: post.authorJob || post.user?.jobTitle || 'System Admin & Lead Dev',
+          author: post.author || post.user?.name || '',
+          authorJob: post.authorJob || post.user?.jobTitle || '',
           summary: post.summary || '',
-          content: post.content || '',
+          content: post.content || post.caption || '',
           category: post.category?._id || post.category || '',
-          coverImage: post.coverImage || '',
+          coverImage: initialMedia,
           tags: Array.isArray(post.tags) ? post.tags.join(', ') : (post.tags || ''),
           views: post.views !== undefined ? post.views : 1,
           showReactionCount: post.showReactionCount !== false,
@@ -104,13 +147,25 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
       }
     } else {
       setIsCoverCameraOpen(false);
+      revokePendingMedia();
     }
-  }, [isOpen, post]);
+  }, [isOpen, post, revokePendingMedia]);
 
   const handleModalClose = useCallback(() => {
     setIsCoverCameraOpen(false);
+    revokePendingMedia();
     if (onClose) onClose();
-  }, [onClose]);
+  }, [onClose, revokePendingMedia]);
+
+  // Tự động đóng modal khi chuyển trang để không giữ overlay/object URL treo
+  useEffect(() => {
+    if (lastPathnameRef.current !== location.pathname) {
+      lastPathnameRef.current = location.pathname;
+      if (isOpen) {
+        handleModalClose();
+      }
+    }
+  }, [location.pathname, isOpen, handleModalClose]);
 
   // Khóa cuộn trang nền và hỗ trợ đóng modal bằng phím Escape
   useEffect(() => {
@@ -133,6 +188,8 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
   }, [isOpen, isCoverCameraOpen, handleModalClose]);
 
   if (!isOpen || !post) return null;
+
+  const postFormat = post?.postType || post?.type || 'article';
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -174,68 +231,87 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
       }
     } catch (err) {
       console.error('Lỗi khi tạo thể loại:', err);
-      alert('Không thể tạo thể loại: ' + (err.response?.data?.message || err.message));
+      setErrorMsg('Không thể tạo thể loại: ' + (err.response?.data?.message || err.message));
     } finally {
       setCreatingCatLoading(false);
     }
   };
 
-  const handleCoverImageChange = async (e) => {
-    const rawFile = e.target.files?.[0];
+  const uploadFileAndSetMedia = async (rawFile, explicitType = '') => {
     if (!rawFile) return;
 
-    setUploadingCover(true);
+    const detectedType =
+      explicitType || (rawFile.type?.startsWith('video/') ? 'video' : 'image');
+
+    if (detectedType === 'video' && rawFile.size > 50 * 1024 * 1024) {
+      setErrorMsg('Video vượt quá giới hạn 50MB. Vui lòng chọn video ngắn hoặc nhẹ hơn.');
+      return;
+    }
+
+    revokePendingMedia();
+    const localObjectUrl = URL.createObjectURL(rawFile);
+    pendingPreviewUrlRef.current = localObjectUrl;
+    setPendingMedia({ file: rawFile, previewUrl: localObjectUrl, mediaType: detectedType });
+    setFormData((prev) => ({ ...prev, coverImage: localObjectUrl }));
     setErrorMsg('');
+    setUploadingCover(true);
 
     try {
-      const compressedFile = await compressImageFile(rawFile, {
-        maxWidth: 1600,
-        maxHeight: 1600,
-        quality: 0.82,
-        maxSizeMB: 0.8,
-      });
+      const targetFile =
+        detectedType === 'image'
+          ? await compressImageFile(rawFile, {
+              maxWidth: 1600,
+              maxHeight: 1600,
+              maxSizeBytes: 800 * 1024,
+              initialQuality: 0.82,
+              minQuality: 0.65,
+            })
+          : rawFile;
 
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        const base64Url = event.target?.result;
-        setFormData((prev) => ({ ...prev, coverImage: base64Url }));
+      const result = await uploadService.uploadMedia(targetFile);
+      const remoteUrl = result?.secure_url || result?.url;
+      if (!remoteUrl) {
+        throw new Error('Không nhận được đường dẫn media từ máy chủ Cloudinary.');
+      }
 
-        try {
-          const uploadResult = await uploadService.uploadImage(compressedFile);
-          if (uploadResult?.url) {
-            setFormData((prev) => ({ ...prev, coverImage: uploadResult.url }));
-          }
-        } catch (err) {
-          console.warn('Upload ảnh qua API ghi nhận:', err.message);
-        } finally {
-          setUploadingCover(false);
-        }
-      };
-      reader.readAsDataURL(compressedFile);
-    } catch (compressErr) {
-      console.warn('Lỗi nén ảnh, sử dụng ảnh gốc:', compressErr);
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        const base64Url = event.target?.result;
-        setFormData((prev) => ({ ...prev, coverImage: base64Url }));
-
-        try {
-          const uploadResult = await uploadService.uploadImage(rawFile);
-          if (uploadResult?.url) {
-            setFormData((prev) => ({ ...prev, coverImage: uploadResult.url }));
-          }
-        } catch (err) {
-          console.warn('Upload ảnh qua API ghi nhận:', err.message);
-        } finally {
-          setUploadingCover(false);
-        }
-      };
-      reader.readAsDataURL(rawFile);
+      setFormData((prev) => ({ ...prev, coverImage: remoteUrl }));
+      revokePendingMedia();
+    } catch (err) {
+      console.warn('Tải media lên Cloudinary tạm thất bại (giữ preview cục bộ để thử lại khi lưu):', err);
+      setErrorMsg(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Chưa tải được media lên đám mây ngay lúc này; bản xem trước vẫn được giữ và sẽ tự động tải lại khi bạn nhấn Lưu.'
+      );
+    } finally {
+      setUploadingCover(false);
     }
   };
 
+  const handleCoverImageChange = async (e) => {
+    const rawFile = e.target.files?.[0];
+    if (e.target) {
+      e.target.value = '';
+    }
+    if (!rawFile) return;
+    await uploadFileAndSetMedia(rawFile, rawFile.type?.startsWith('video/') ? 'video' : 'image');
+  };
+
+  const handleVideoFileChange = async (e) => {
+    const rawFile = e.target.files?.[0];
+    if (e.target) {
+      e.target.value = '';
+    }
+    if (!rawFile) return;
+    await uploadFileAndSetMedia(rawFile, 'video');
+  };
+
   const handleRemoveCover = () => {
+    revokePendingMedia();
     setFormData((prev) => ({ ...prev, coverImage: '' }));
+    if (coverFileInputRef.current) coverFileInputRef.current.value = '';
+    if (videoFileInputRef.current) videoFileInputRef.current.value = '';
+    setErrorMsg('');
   };
 
   const handleCoverCameraCaptured = async (media) => {
@@ -246,38 +322,40 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
     if (!file && media.dataUrl) {
       try {
         const blob = await fetch(media.dataUrl).then((r) => r.blob());
-        file = new File([blob], `camera-media-${Date.now()}.${media.type === 'video' ? 'webm' : 'jpg'}`, {
-          type: blob.type || (media.type === 'video' ? 'video/webm' : 'image/jpeg'),
+        const isVid = media.type === 'video' || blob.type?.startsWith('video/');
+        file = new File([blob], `camera-media-${Date.now()}.${isVid ? 'webm' : 'jpg'}`, {
+          type: blob.type || (isVid ? 'video/webm' : 'image/jpeg'),
         });
       } catch (_) {}
     }
 
-    if (!file) return;
-    setUploadingCover(true);
-    try {
-      const targetFile =
-        media.type === 'image'
-          ? await compressImageFile(file, { maxWidth: 1600, maxHeight: 1600, maxSizeBytes: 800 * 1024 })
-          : file;
-      const result = await uploadService.uploadMedia(targetFile);
-      const remoteUrl = result?.secure_url || result?.url;
-      if (remoteUrl) {
-        setFormData((prev) => ({ ...prev, coverImage: remoteUrl }));
-      }
-    } catch (err) {
-      setErrorMsg(err?.message || 'Không thể tải tệp từ Camera lên máy chủ.');
-    } finally {
-      setUploadingCover(false);
+    if (!file) {
+      setErrorMsg('Không đọc được dữ liệu vừa quay/chụp từ Camera.');
+      return;
     }
+
+    await uploadFileAndSetMedia(file, media.type || (file.type?.startsWith('video/') ? 'video' : 'image'));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const postFormat = post?.postType || 'article';
+
+    if (uploadingCover) {
+      setErrorMsg('Vui lòng chờ quá trình tải ảnh/video lên máy chủ hoàn tất trước khi lưu.');
+      return;
+    }
 
     let finalTitle = formData.title.trim();
     let finalSummary = formData.summary.trim();
     let finalContent = formData.content?.trim() || '';
+    let resolvedMedia = (pendingMedia.previewUrl || formData.coverImage || '').trim();
+
+    if (resolvedMedia && !isSafePreviewMediaUrl(resolvedMedia)) {
+      setErrorMsg(
+        'Đường dẫn media không hợp lệ hoặc không an toàn (chỉ hỗ trợ HTTPS, ảnh/video tải lên hoặc link YouTube).'
+      );
+      return;
+    }
 
     // Validation chặt chẽ theo định dạng bài viết
     if (postFormat === 'photo') {
@@ -287,6 +365,10 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
       }
       if (finalContent.length > 300) {
         setErrorMsg(`Khoảnh khắc ảnh tối đa 300 ký tự (Hiện tại: ${finalContent.length} ký tự)!`);
+        return;
+      }
+      if (!resolvedMedia) {
+        setErrorMsg('Khoảnh khắc ảnh bắt buộc phải có ít nhất 1 hình ảnh!');
         return;
       }
       if (!finalTitle) {
@@ -302,6 +384,10 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
       }
       if (finalContent.length > 250) {
         setErrorMsg(`Chú thích video ngắn tối đa 250 ký tự (Hiện tại: ${finalContent.length} ký tự)!`);
+        return;
+      }
+      if (!resolvedMedia) {
+        setErrorMsg('Video ngắn bắt buộc phải có đường dẫn video hoặc video quay/tải từ thiết bị!');
         return;
       }
       if (!finalTitle) {
@@ -321,6 +407,57 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
     setErrorMsg('');
 
     try {
+      // Tự động tải lên Cloudinary nếu vẫn đang giữ preview cục bộ (blob: / data:)
+      if (
+        pendingMedia.file ||
+        resolvedMedia.startsWith('blob:') ||
+        resolvedMedia.startsWith('data:')
+      ) {
+        let uploadCandidate = pendingMedia.file;
+        if (!uploadCandidate && resolvedMedia) {
+          const blob = await fetch(resolvedMedia).then((r) => r.blob());
+          const isVid = postFormat === 'video' || blob.type?.startsWith('video/');
+          uploadCandidate = new File(
+            [blob],
+            `media-${Date.now()}.${isVid ? 'webm' : 'jpg'}`,
+            { type: blob.type || (isVid ? 'video/webm' : 'image/jpeg') }
+          );
+        }
+
+        if (uploadCandidate) {
+          const isVideoTarget =
+            postFormat === 'video' || uploadCandidate.type?.startsWith('video/');
+          const preparedFile = isVideoTarget
+            ? uploadCandidate
+            : await compressImageFile(uploadCandidate, {
+                maxWidth: 1600,
+                maxHeight: 1600,
+                maxSizeBytes: 800 * 1024,
+                initialQuality: 0.82,
+                minQuality: 0.65,
+              });
+          const uploadRes = await uploadService.uploadMedia(preparedFile);
+          const remoteUrl = uploadRes?.secure_url || uploadRes?.url;
+          if (!remoteUrl) {
+            throw new Error('Không nhận được đường dẫn Cloudinary sau khi tải media lên.');
+          }
+          resolvedMedia = remoteUrl;
+          setFormData((prev) => ({ ...prev, coverImage: remoteUrl }));
+          revokePendingMedia();
+        }
+      }
+
+      if (
+        resolvedMedia &&
+        (resolvedMedia.startsWith('blob:') ||
+          resolvedMedia.startsWith('data:video') ||
+          (resolvedMedia.startsWith('data:') && resolvedMedia.length > 100000))
+      ) {
+        setErrorMsg('Ảnh/Video chưa được tải lên máy chủ đám mây (Cloudinary). Vui lòng thử lại!');
+        setLoading(false);
+        return;
+      }
+
       const cleanTitle = maskSensitiveText(finalTitle);
       const cleanSummary = maskSensitiveText(finalSummary);
       const cleanContent = maskSensitiveText(finalContent);
@@ -329,12 +466,22 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
         : [];
 
       const nextMediaUrls =
-        postFormat === 'photo' && (!post?.mediaUrls || post.mediaUrls.length <= 1)
-          ? (formData.coverImage ? [formData.coverImage] : [])
-          : (post?.mediaUrls || (formData.coverImage ? [formData.coverImage] : []));
+        postFormat === 'video'
+          ? (resolvedMedia ? [resolvedMedia] : [])
+          : postFormat === 'photo' && Array.isArray(post?.mediaUrls) && post.mediaUrls.length > 1
+          ? (resolvedMedia
+              ? [resolvedMedia, ...post.mediaUrls.slice(1).filter(Boolean)]
+              : [])
+          : resolvedMedia
+          ? [resolvedMedia]
+          : [];
 
       const payload = {
         postType: postFormat,
+        type: postFormat,
+        imageUrl: postFormat !== 'video' ? resolvedMedia : '',
+        videoUrl: postFormat === 'video' ? resolvedMedia : '',
+        caption: postFormat !== 'article' ? cleanContent : '',
         mediaUrls: nextMediaUrls,
         title: cleanTitle,
         author: formData.author.trim(),
@@ -342,7 +489,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
         summary: cleanSummary,
         content: cleanContent,
         category: formData.category || undefined,
-        coverImage: formData.coverImage || '',
+        coverImage: resolvedMedia || '',
         tags: cleanTags,
         views: parseInt(formData.views, 10) || 1,
         visibility: formData.visibility || 'public',
@@ -363,46 +510,40 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
       window.dispatchEvent(new Event('post_updated'));
       handleModalClose();
     } catch (err) {
-      setErrorMsg(err.message || 'Không thể cập nhật bài viết lúc này. Vui lòng thử lại!');
+      setErrorMsg(
+        err?.response?.data?.message ||
+          err.message ||
+          'Không thể cập nhật bài viết lúc này. Vui lòng thử lại!'
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const safePreviewUrl = sanitizeSafePreviewMediaUrl(
+    pendingMedia.previewUrl || formData.coverImage,
+    ''
+  );
+  const previewYouTubeId = extractYouTubeId(safePreviewUrl);
+  const previewIsVideo =
+    postFormat === 'video' ||
+    pendingMedia.mediaType === 'video' ||
+    isVideoMediaUrl(safePreviewUrl);
+
   const modalContent = (
     <div
-      className="modal-backdrop edit-post-modal-backdrop"
+      className="modal-backdrop app-modal-backdrop-top edit-post-modal-backdrop"
       onClick={handleModalClose}
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        width: '100vw',
-        height: '100vh',
-        background: 'rgba(15, 23, 42, 0.78)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
-        zIndex: 100000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-        boxSizing: 'border-box',
-        overflowY: 'auto',
-      }}
+      style={{ zIndex: 100000 }}
     >
       <div
         className="modal-box edit-post-modal-box"
         style={{
           maxWidth: '860px',
           width: '95%',
-          maxHeight: '90vh',
-          overflowY: 'auto',
           position: 'relative',
           zIndex: 100001,
-          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.65)',
+          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.45)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -420,13 +561,13 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
             <span className="healing-icon-pill healing-icon-amber" style={{ width: '30px', height: '30px', fontSize: '0.85rem' }}>
               <i className="fa-solid fa-pen-to-square"></i>
             </span>
-            <span>Chỉnh Sửa {post?.postType === 'photo' ? 'Khoảnh Khắc Ảnh' : post?.postType === 'video' ? 'Video Ngắn' : 'Bài Viết'}</span>
-            {post?.postType === 'photo' && (
+            <span>Chỉnh Sửa {postFormat === 'photo' ? 'Khoảnh Khắc Ảnh' : postFormat === 'video' ? 'Video Ngắn' : 'Bài Viết'}</span>
+            {postFormat === 'photo' && (
               <span style={{ fontSize: '0.72rem', background: 'linear-gradient(135deg, #a855f7, #ec4899)', color: '#fff', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
                 📸 Ảnh (≤300 ký tự)
               </span>
             )}
-            {post?.postType === 'video' && (
+            {postFormat === 'video' && (
               <span style={{ fontSize: '0.72rem', background: 'linear-gradient(135deg, #ef4444, #f97316)', color: '#fff', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
                 🎬 Video (≤250 ký tự)
               </span>
@@ -447,20 +588,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
           const safety = analyzeContentSafety(formData.title, formData.summary, formData.content, formData.tags ? formData.tags.split(',') : []);
           if (!safety.isFlagged) return null;
           return (
-            <div
-              style={{
-                background: '#fffbeb',
-                border: '1px solid #fde68a',
-                borderRadius: '8px',
-                padding: '10px 14px',
-                marginBottom: '14px',
-                color: '#92400e',
-                fontSize: '0.84rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-              }}
-            >
+            <div className="modal-safety-warning-box">
               <span style={{ fontSize: '1.25rem' }}>🛡️</span>
               <div>
                 <strong>Lưu ý an toàn:</strong> Phát hiện yếu tố nhạy cảm / chính trị ({safety.foundWords.join(', ')}). Khi lưu, từ ngữ sẽ tự động được chèn dấu chấm (D.I.E, c.h.ế.t...) và bài viết sẽ chuyển qua chế độ Admin kiểm duyệt để bảo vệ an toàn cho website.
@@ -488,7 +616,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
               <input
                 type="text"
                 name="author"
-                placeholder="Ví dụ: Trần Đình Quân"
+                placeholder="Ví dụ: Tên tác giả"
                 value={formData.author}
                 onChange={handleChange}
                 required
@@ -499,7 +627,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
               <input
                 type="text"
                 name="authorJob"
-                placeholder="Ví dụ: System Admin & Lead Dev"
+                placeholder="Ví dụ: Tác giả, Kỹ sư phần mềm..."
                 value={formData.authorJob}
                 onChange={handleChange}
               />
@@ -520,9 +648,9 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
                     display: 'flex',
                     alignItems: 'center',
                     gap: '4px',
-                    background: isCreatingCategory ? '#fef2f2' : '#f0fdf4',
-                    borderColor: isCreatingCategory ? '#fca5a5' : '#86efac',
-                    color: isCreatingCategory ? '#dc2626' : '#15803d',
+                    background: isCreatingCategory ? 'rgba(220, 38, 38, 0.12)' : 'rgba(13, 148, 136, 0.12)',
+                    borderColor: isCreatingCategory ? 'rgba(248, 113, 113, 0.5)' : 'rgba(45, 212, 191, 0.5)',
+                    color: isCreatingCategory ? '#ef4444' : '#0d9488',
                     fontWeight: 700,
                     cursor: 'pointer',
                     borderRadius: '6px',
@@ -533,17 +661,10 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
               </div>
               <select
                 name="category"
+                className="modal-theme-select"
                 value={formData.category}
                 onChange={handleChange}
                 required
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '0.9rem',
-                  fontWeight: 600,
-                }}
               >
                 {categories.map((c) => (
                   <option key={c._id} value={c._id}>
@@ -555,19 +676,18 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
               {/* Khung tạo thể loại mới trượt ra tiện lợi */}
               {isCreatingCategory && (
                 <div
-                  className="new-category-inline-creator"
+                  className="new-category-inline-creator modal-surface-box"
                   style={{
                     marginTop: '10px',
                     padding: '12px 14px',
-                    background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
-                    borderRadius: '12px',
-                    border: '1.5px dashed #0d9488',
+                    borderStyle: 'dashed',
+                    borderColor: '#0d9488',
                     animation: 'fadeIn 0.25s ease',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
                     <span style={{ fontSize: '1rem' }}>🌍</span>
-                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f766e' }}>
+                    <span className="modal-accent-title" style={{ fontSize: '0.84rem', fontWeight: 700 }}>
                       Thêm thể loại mới (Thế giới, Chiến sự, Xã hội...)
                     </span>
                   </div>
@@ -588,7 +708,6 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
                         flex: 1,
                         padding: '7px 10px',
                         borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
                         fontSize: '0.84rem',
                       }}
                     />
@@ -614,25 +733,14 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
 
                   {/* Khay chọn Icon nhanh */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>Biểu tượng:</span>
+                    <span className="modal-muted-text" style={{ fontSize: '0.72rem', fontWeight: 600 }}>Biểu tượng:</span>
                     {['🌍', '🕊️', '💣', '📰', '🌐', '🛡️', '⚖️', '🏛️', '💬', '☕', '🌱', '✨', '🔥'].map((ic) => (
                       <button
                         key={ic}
                         type="button"
+                        className={`modal-emoji-chip ${newCatIcon === ic ? 'is-selected' : ''}`}
                         onClick={() => setNewCatIcon(ic)}
-                        style={{
-                          background: newCatIcon === ic ? '#ccfbf1' : '#ffffff',
-                          border: newCatIcon === ic ? '1.5px solid #0d9488' : '1px solid #e2e8f0',
-                          borderRadius: '5px',
-                          width: '26px',
-                          height: '26px',
-                          fontSize: '0.9rem',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transform: newCatIcon === ic ? 'scale(1.15)' : 'none',
-                        }}
+                        style={{ width: '26px', height: '26px', fontSize: '0.9rem' }}
                       >
                         {ic}
                       </button>
@@ -654,56 +762,173 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
             </div>
           </div>
 
-          {/* Ảnh bìa */}
+          {/* Ảnh bìa / Video ngắn & Quay Webcam */}
           <div className="form-group">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-              <label style={{ margin: 0 }}>Ảnh bìa bài viết</label>
-              <button
-                type="button"
-                className="page-btn"
-                onClick={() => setIsCoverCameraOpen(true)}
-                style={{
-                  fontSize: '0.8rem',
-                  padding: '4px 10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  background: '#ecfdf5',
-                  borderColor: '#6ee7b7',
-                  color: '#047857',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                📸 Chụp từ Camera/Webcam
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '8px' }}>
+              <label style={{ margin: 0, fontWeight: 700 }}>
+                {postFormat === 'video'
+                  ? 'Thước phim ngắn (Quay Webcam, Tải Video hoặc Dán Link)'
+                  : postFormat === 'photo'
+                  ? 'Hình ảnh khoảnh khắc'
+                  : 'Ảnh bìa bài viết (Ảnh / Video ngắn)'}
+              </label>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {postFormat === 'video' ? (
+                  <>
+                    <button
+                      type="button"
+                      className="page-btn"
+                      onClick={() => {
+                        setCameraInitialTab('video');
+                        setIsCoverCameraOpen(true);
+                      }}
+                      disabled={uploadingCover || loading}
+                      style={{
+                        fontSize: '0.8rem',
+                        padding: '4px 10px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        background: 'rgba(234, 88, 12, 0.14)',
+                        borderColor: 'rgba(249, 115, 22, 0.5)',
+                        color: '#f97316',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🎥 Quay Video từ Webcam
+                    </button>
+                    <button
+                      type="button"
+                      className="page-btn"
+                      onClick={() => videoFileInputRef.current?.click()}
+                      disabled={uploadingCover || loading}
+                      style={{
+                        fontSize: '0.8rem',
+                        padding: '4px 10px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      📂 Chọn Video từ máy
+                    </button>
+                    <input
+                      ref={videoFileInputRef}
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/*"
+                      style={{ display: 'none' }}
+                      onChange={handleVideoFileChange}
+                    />
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="page-btn"
+                    onClick={() => {
+                      setCameraInitialTab('photo');
+                      setIsCoverCameraOpen(true);
+                    }}
+                    disabled={uploadingCover || loading}
+                    style={{
+                      fontSize: '0.8rem',
+                      padding: '4px 10px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      background: 'rgba(16, 185, 129, 0.14)',
+                      borderColor: 'rgba(52, 211, 153, 0.5)',
+                      color: '#10b981',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    📸 Chụp / Quay từ Webcam
+                  </button>
+                )}
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleCoverImageChange}
-                disabled={uploadingCover}
-                style={{ fontSize: '0.85rem', maxWidth: '100%', minWidth: 0 }}
-              />
+
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 }}>
+              {postFormat === 'video' ? (
+                <input
+                  type="url"
+                  name="coverImage"
+                  placeholder="https://www.youtube.com/watch?v=... hoặc https://res.cloudinary.com/.../video.mp4"
+                  value={
+                    formData.coverImage?.startsWith('blob:')
+                      ? ''
+                      : formData.coverImage
+                  }
+                  onChange={handleChange}
+                  disabled={uploadingCover || loading}
+                  style={{ flex: '1 1 240px', minWidth: 0, maxWidth: '100%', fontSize: '0.86rem', boxSizing: 'border-box' }}
+                />
+              ) : (
+                <>
+                  <input
+                    ref={coverFileInputRef}
+                    type="file"
+                    accept="image/*,.gif,video/*"
+                    onChange={handleCoverImageChange}
+                    disabled={uploadingCover || loading}
+                    style={{ fontSize: '0.85rem', maxWidth: '100%', minWidth: 0, flex: '1 1 180px' }}
+                  />
+                  <span className="modal-muted-text" style={{ fontSize: '0.8rem' }}>hoặc dán link ảnh/video:</span>
+                  <input
+                    type="url"
+                    name="coverImage"
+                    placeholder="https://.../media.jpg"
+                    value={
+                      formData.coverImage?.startsWith('blob:') || formData.coverImage?.startsWith('data:')
+                        ? ''
+                        : formData.coverImage
+                    }
+                    onChange={handleChange}
+                    disabled={uploadingCover || loading}
+                    style={{ flex: '1 1 180px', minWidth: 0, maxWidth: '100%', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                  />
+                </>
+              )}
               {uploadingCover && (
                 <span style={{ fontSize: '0.85rem', color: 'var(--primary-hover)', fontWeight: 600 }}>
-                  ☁️ Đang cập nhật ảnh...
+                  ☁️ Đang tải media lên Cloudinary...
                 </span>
               )}
             </div>
 
-            {formData.coverImage && (
-              <div className="cover-preview-box">
-                <img
-                  src={formData.coverImage}
-                  alt="Ảnh bìa bài viết"
-                  className="cover-preview-img"
-                />
+            {safePreviewUrl && (
+              <div className="cover-preview-box" style={{ marginTop: '10px', background: previewIsVideo ? '#000' : undefined }}>
+                {previewYouTubeId ? (
+                  <iframe
+                    src={`https://www.youtube.com/embed/${previewYouTubeId}`}
+                    title="Xem trước YouTube"
+                    style={{ width: '100%', height: '240px', border: 'none', borderRadius: '8px', display: 'block' }}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : previewIsVideo ? (
+                  <video
+                    key={safePreviewUrl}
+                    src={safePreviewUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    style={{ width: '100%', maxHeight: '260px', display: 'block', borderRadius: '8px', background: '#000' }}
+                  />
+                ) : (
+                  <img
+                    src={safePreviewUrl}
+                    alt="Xem trước media bài viết"
+                    className="cover-preview-img"
+                  />
+                )}
                 <button
                   type="button"
                   className="cover-remove-btn"
-                  title="Xóa ảnh bìa"
+                  title="Xóa media"
                   onClick={handleRemoveCover}
                 >
                   ✕
@@ -713,7 +938,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
           </div>
 
           {/* Đoạn tóm tắt (chỉ bắt buộc cho Bài viết sâu) */}
-          {post?.postType !== 'photo' && post?.postType !== 'video' ? (
+          {postFormat !== 'photo' && postFormat !== 'video' ? (
             <div className="form-group">
               <label>Đoạn tóm tắt ngắn *</label>
               <input
@@ -727,7 +952,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
           ) : null}
 
           {/* Khu vực soạn thảo: Textarea có bộ đếm ký tự cho Photo/Video; RichVisualEditor cho Article */}
-          {post?.postType === 'photo' ? (
+          {postFormat === 'photo' ? (
             <div className="form-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
                 <label style={{ margin: 0, fontWeight: 700 }}>Dòng trạng thái / Cảm nghĩ khoảnh khắc *</label>
@@ -763,7 +988,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
                 }}
               />
             </div>
-          ) : post?.postType === 'video' ? (
+          ) : postFormat === 'video' ? (
             <div className="form-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
                 <label style={{ margin: 0, fontWeight: 700 }}>Chú thích video ngắn *</label>
@@ -848,64 +1073,34 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
             />
           </div>
 
-          <div className="form-group" style={{ marginTop: '14px', background: 'rgba(99, 102, 241, 0.05)', padding: '14px 16px', borderRadius: '10px', border: '1px solid rgba(99, 102, 241, 0.25)' }}>
-            <label style={{ fontWeight: 700, color: '#4338ca', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '0.95rem' }}>
+          <div className="form-group modal-surface-box" style={{ marginTop: '14px', padding: '14px 16px' }}>
+            <label className="modal-indigo-title" style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '0.95rem' }}>
               <span>🎧</span>
               <span>Cài đặt Giọng đọc A.I Tiếng Việt & Ngữ điệu vùng miền</span>
             </label>
-            <p style={{ margin: '0 0 12px', fontSize: '0.8rem', color: '#64748b' }}>
+            <p className="modal-muted-text" style={{ margin: '0 0 12px', fontSize: '0.8rem' }}>
               Bạn có thể cập nhật giọng đọc Nam hoặc Nữ, ngữ điệu vùng miền (Bắc / Trung / Nam) và tâm trạng mặc định cho bài viết.
             </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '10px' }}>
               {/* Chọn Giới Tính Giọng Đọc */}
               <div>
-                <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                <label className="modal-section-heading" style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
                   👤 Giới tính giọng đọc:
                 </label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     type="button"
+                    className={`modal-choice-btn ${formData.voiceGender === 'female' ? 'is-selected' : ''}`}
                     onClick={() => setFormData((prev) => ({ ...prev, voiceGender: 'female' }))}
-                    style={{
-                      flex: 1,
-                      padding: '8px 10px',
-                      borderRadius: '8px',
-                      border: formData.voiceGender === 'female' ? '2px solid #0d9488' : '1px solid #cbd5e1',
-                      background: formData.voiceGender === 'female' ? 'rgba(13, 148, 136, 0.1)' : '#ffffff',
-                      color: formData.voiceGender === 'female' ? '#0d9488' : '#475569',
-                      fontWeight: formData.voiceGender === 'female' ? 700 : 500,
-                      cursor: 'pointer',
-                      fontSize: '0.84rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      transition: 'all 0.15s ease',
-                    }}
                   >
                     <span>👩</span>
                     <span>Giọng Nữ</span>
                   </button>
                   <button
                     type="button"
+                    className={`modal-choice-btn ${formData.voiceGender === 'male' ? 'is-selected' : ''}`}
                     onClick={() => setFormData((prev) => ({ ...prev, voiceGender: 'male' }))}
-                    style={{
-                      flex: 1,
-                      padding: '8px 10px',
-                      borderRadius: '8px',
-                      border: formData.voiceGender === 'male' ? '2px solid #0d9488' : '1px solid #cbd5e1',
-                      background: formData.voiceGender === 'male' ? 'rgba(13, 148, 136, 0.1)' : '#ffffff',
-                      color: formData.voiceGender === 'male' ? '#0d9488' : '#475569',
-                      fontWeight: formData.voiceGender === 'male' ? 700 : 500,
-                      cursor: 'pointer',
-                      fontSize: '0.84rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      transition: 'all 0.15s ease',
-                    }}
                   >
                     <span>👨</span>
                     <span>Giọng Nam</span>
@@ -915,23 +1110,14 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
 
               {/* Chọn Ngôn Ngữ Vùng Miền */}
               <div>
-                <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                <label className="modal-section-heading" style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
                   📍 Vùng miền đặc trưng:
                 </label>
                 <select
                   name="voiceRegion"
+                  className="modal-theme-select"
                   value={formData.voiceRegion || 'north'}
                   onChange={handleChange}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    border: '1.5px solid #c7d2fe',
-                    fontSize: '0.84rem',
-                    background: '#ffffff',
-                    fontWeight: 600,
-                    color: '#1e1b4b',
-                  }}
                 >
                   <option value="north">🏛️ Miền Bắc (Hà Nội - Chuẩn thanh lịch, đĩnh đạc)</option>
                   <option value="central">🏖️ Miền Trung (Huế & Đà Nẵng - Da diết, sâu lắng)</option>
@@ -942,23 +1128,14 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
 
             {/* Chọn Cảm Xúc Bài Viết */}
             <div>
-              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
+              <label className="modal-section-heading" style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
                 🎭 Tâm trạng ngữ điệu:
               </label>
               <select
                 name="audioMood"
+                className="modal-theme-select"
                 value={formData.audioMood || 'auto'}
                 onChange={handleChange}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  border: '1.5px solid #c7d2fe',
-                  fontSize: '0.86rem',
-                  background: '#ffffff',
-                  fontWeight: 600,
-                  color: '#1e1b4b',
-                }}
               >
                 <option value="auto">✨ Tự động theo tâm trạng (A.I tự phân tích cảm xúc từ ngữ)</option>
                 <option value="melancholic">🌧️ Trầm buồn, sâu lắng & vỗ về (Tâm sự đêm muộn, burnout, áp lực)</option>
@@ -977,12 +1154,12 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
           />
 
           {/* Chế độ hiển thị bài viết (Công khai hoặc Chỉ bạn bè) */}
-          <div className="form-group" style={{ marginTop: '14px', background: '#f8fafc', color: '#1e293b', padding: '12px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <label style={{ fontWeight: 700, color: '#0f172a', marginBottom: '8px', display: 'block' }}>
+          <div className="form-group modal-surface-box" style={{ marginTop: '14px', padding: '12px 14px' }}>
+            <label className="modal-section-heading" style={{ fontWeight: 700, marginBottom: '8px', display: 'block' }}>
               🔒 Chế độ hiển thị bài viết
             </label>
             <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem', color: '#1e293b' }}>
+              <label className="modal-section-heading" style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem' }}>
                 <input
                   type="radio"
                   name="edit-visibility"
@@ -993,7 +1170,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
                 <span>🌐 <strong>Công khai</strong> (Tất cả mọi người đều đọc được)</span>
               </label>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem', color: '#1e293b' }}>
+              <label className="modal-section-heading" style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem' }}>
                 <input
                   type="radio"
                   name="edit-visibility"
@@ -1006,8 +1183,8 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
             </div>
           </div>
 
-          <div className="form-group" style={{ marginTop: '14px', background: '#f8fafc', color: '#1e293b', padding: '12px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: 600, color: '#0f172a', marginBottom: 0 }}>
+          <div className="form-group modal-surface-box" style={{ marginTop: '14px', padding: '12px 14px' }}>
+            <label className="modal-section-heading" style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: 600, marginBottom: 0 }}>
               <input
                 type="checkbox"
                 checked={formData.showReactionCount}
@@ -1016,11 +1193,11 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
               />
               <span>👁️ Cho phép hiển thị số lượng bày tỏ cảm xúc trên bài viết</span>
             </label>
-            <p style={{ margin: '4px 0 0 28px', fontSize: '0.82rem', color: '#64748b' }}>
+            <p className="modal-muted-text" style={{ margin: '4px 0 0 28px', fontSize: '0.82rem' }}>
               Nếu bỏ chọn, người đọc chỉ thấy các biểu tượng cảm xúc (Đồng Cảm 🫂, Stop 🛑, Yêu thích ❤️, Cố Lên 💪) mà không thấy con số cụ thể.
             </p>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: 600, color: '#0f172a', marginBottom: 0, marginTop: '12px' }}>
+            <label className="modal-section-heading" style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: 600, marginBottom: 0, marginTop: '12px' }}>
               <input
                 type="checkbox"
                 checked={formData.allowComments}
@@ -1029,7 +1206,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
               />
               <span>💬 Cho phép mọi người gửi bình luận & động viên dưới bài viết</span>
             </label>
-            <p style={{ margin: '4px 0 0 28px', fontSize: '0.82rem', color: '#64748b' }}>
+            <p className="modal-muted-text" style={{ margin: '4px 0 0 28px', fontSize: '0.82rem' }}>
               {formData.allowComments
                 ? 'Đang bật: Người đọc có thể gửi lời chia sẻ, bình luận và động viên bạn.'
                 : 'Đang tắt: Khóa tính năng bình luận, không ai có thể bình luận dưới bài viết này (bạn có thể mở lại bất cứ lúc nào).'}
@@ -1042,31 +1219,37 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
             onChange={(newAtmosphere) => setFormData((prev) => ({ ...prev, atmosphere: newAtmosphere }))}
           />
 
-          <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
+          <div style={{ display: 'flex', gap: '12px', marginTop: '16px', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="page-btn"
-              style={{ flex: 1 }}
+              style={{ flex: 1, minWidth: '100px' }}
               onClick={handleModalClose}
+              disabled={loading}
             >
               Hủy
             </button>
             <button
               type="submit"
               className="modal-submit-btn"
-              style={{ flex: 2, margin: 0 }}
+              style={{ flex: 2, minWidth: '180px', margin: 0 }}
               disabled={loading || uploadingCover}
             >
-              {loading ? 'Đang lưu...' : 'Lưu Thay Đổi Bài Viết'}
+              {loading
+                ? 'Đang lưu...'
+                : uploadingCover
+                ? 'Đang tải media...'
+                : 'Lưu Thay Đổi Bài Viết'}
             </button>
           </div>
         </form>
       </div>
 
-      {/* Modal Camera / Webcam chụp ảnh bìa trực tiếp */}
+      {/* Modal Camera / Webcam chụp ảnh hoặc quay video trực tiếp */}
       {isCoverCameraOpen && (
         <MediaCameraCaptureModal
           isOpen={isCoverCameraOpen}
+          initialTab={cameraInitialTab}
           onClose={() => setIsCoverCameraOpen(false)}
           onMediaCaptured={handleCoverCameraCaptured}
         />

@@ -1443,13 +1443,34 @@ export const updatePost = async (req, res) => {
 
     // Chặn URL chứa giao thức nguy hiểm trong payload cập nhật bài viết
     if (coverImage !== undefined) {
+      if (String(coverImage).trim().startsWith('blob:') || String(coverImage).trim().startsWith('data:video')) {
+        return sendError(res, { message: 'Vui lòng chờ tải ảnh/video lên đám mây hoàn tất trước khi lưu!', status: 400 });
+      }
       const coverCheck = sanitizeSafeUrl(coverImage, { allowRelative: true, allowDataImage: true });
       if (!coverCheck.valid) {
         return sendError(res, { message: 'Đường dẫn ảnh bìa không hợp lệ hoặc không an toàn.', status: 400 });
       }
     }
+    if (req.body.imageUrl !== undefined) {
+      const imageUrlCheck = sanitizeSafeUrl(req.body.imageUrl, { allowRelative: true, allowDataImage: true });
+      if (!imageUrlCheck.valid) {
+        return sendError(res, { message: 'Đường dẫn hình ảnh chứa giao thức không an toàn.', status: 400 });
+      }
+    }
+    if (req.body.videoUrl !== undefined) {
+      if (String(req.body.videoUrl).trim().startsWith('blob:') || String(req.body.videoUrl).trim().startsWith('data:video')) {
+        return sendError(res, { message: 'Video cần được tải lên hệ thống lưu trữ đám mây (Cloudinary) trước khi lưu!', status: 400 });
+      }
+      const videoUrlCheck = sanitizeSafeUrl(req.body.videoUrl, { allowRelative: true, allowDataImage: false });
+      if (!videoUrlCheck.valid) {
+        return sendError(res, { message: 'Đường dẫn video chứa giao thức không an toàn.', status: 400 });
+      }
+    }
     if (req.body.mediaUrls !== undefined && Array.isArray(req.body.mediaUrls)) {
       for (const rawMedia of req.body.mediaUrls) {
+        if (String(rawMedia).trim().startsWith('blob:') || String(rawMedia).trim().startsWith('data:video')) {
+          return sendError(res, { message: 'Vui lòng chờ tải ảnh/video lên đám mây hoàn tất trước khi lưu!', status: 400 });
+        }
         const mediaCheck = sanitizeSafeUrl(rawMedia, { allowRelative: true, allowDataImage: true });
         if (!mediaCheck.valid) {
           return sendError(res, { message: 'Đường dẫn media chứa giao thức không an toàn.', status: 400 });
@@ -1512,6 +1533,18 @@ export const updatePost = async (req, res) => {
     const finalMediaUrls = req.body.mediaUrls !== undefined
       ? (Array.isArray(req.body.mediaUrls) ? req.body.mediaUrls.filter(Boolean) : [])
       : (Array.isArray(targetPost.mediaUrls) ? targetPost.mediaUrls : []);
+    const nextImageUrl =
+      req.body.imageUrl !== undefined
+        ? String(req.body.imageUrl || '').trim()
+        : effectivePostType !== 'video'
+        ? String(coverImage !== undefined ? coverImage : targetPost.imageUrl || finalMediaUrls[0] || '').trim()
+        : '';
+    const nextVideoUrl =
+      req.body.videoUrl !== undefined
+        ? String(req.body.videoUrl || '').trim()
+        : effectivePostType === 'video'
+        ? String(coverImage !== undefined ? coverImage : targetPost.videoUrl || finalMediaUrls[0] || '').trim()
+        : '';
 
     let updatedStorePost = null;
     if (idx !== -1) {
@@ -1519,6 +1552,10 @@ export const updatePost = async (req, res) => {
       updatedStorePost = {
         ...existing,
         postType: effectivePostType,
+        type: effectivePostType,
+        imageUrl: nextImageUrl,
+        videoUrl: nextVideoUrl,
+        caption: effectivePostType !== 'article' ? finalContent : existing.caption || '',
         mediaUrls: finalMediaUrls,
         title: finalTitle,
         slug: nextSlug,
@@ -1575,6 +1612,12 @@ export const updatePost = async (req, res) => {
         }
         if (coverImage !== undefined) dbPost.coverImage = coverImage;
         dbPost.postType = effectivePostType;
+        dbPost.type = effectivePostType;
+        if (nextImageUrl !== undefined) dbPost.imageUrl = nextImageUrl;
+        if (nextVideoUrl !== undefined) dbPost.videoUrl = nextVideoUrl;
+        if (effectivePostType !== 'article') {
+          dbPost.caption = finalContent;
+        }
         if (req.body.mediaUrls !== undefined && Array.isArray(req.body.mediaUrls)) {
           dbPost.mediaUrls = finalMediaUrls;
         }
@@ -1605,14 +1648,14 @@ export const updatePost = async (req, res) => {
         ]);
 
         const mongoObj = dbPost.toObject();
-        updatedMongoPost = {
+        updatedMongoPost = normalizeMongoPost({
           ...mongoObj,
           author: mongoObj.user?.name || sanitizeAuthorName(mongoObj),
           authorJob: mongoObj.authorJob || mongoObj.user?.jobTitle,
           authorAvatar: mongoObj.user?.avatar || mongoObj.authorAvatar,
           authorSocialLinks: mongoObj.user?.socialLinks || mongoObj.authorSocialLinks,
           authorStreakCount: mongoObj.user?.streakCount || mongoObj.authorStreakCount || 0,
-        };
+        });
       } catch (dbErr) {
         mongoUpdateError = dbErr;
         console.warn('Lỗi cập nhật MongoDB trong updatePost:', dbErr.message);

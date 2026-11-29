@@ -4559,48 +4559,48 @@ body.theme-light .header-admin-portal-btn,
   color: #15803d !important;
 }
 
-/* ÉP MÀU CHỮ BÊN TRONG MỘT SỐ MODAL LEGACY (Ngoại trừ Modal Chữa Lành, AuthModal, EditProfileModal, CreatePostModal, CameraModal có Dark Mode riêng) */
-body.theme-dark .modal-box:not(.emergency-calm-box):not(.cozy-cafe-modal-box):not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal),
-[data-theme="dark"] .modal-box:not(.emergency-calm-box):not(.cozy-cafe-modal-box):not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal),
-.mode-dark .modal-box:not(.emergency-calm-box):not(.cozy-cafe-modal-box):not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) {
+/* ÉP MÀU CHỮ BÊN TRONG MỘT SỐ MODAL LEGACY (Ngoại trừ Modal Chữa Lành, AuthModal, EditProfileModal, CreatePostModal, EditPostModal, CameraModal có Dark Mode riêng) */
+body.theme-dark .modal-box:not(.emergency-calm-box):not(.cozy-cafe-modal-box):not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal),
+[data-theme="dark"] .modal-box:not(.emergency-calm-box):not(.cozy-cafe-modal-box):not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal),
+.mode-dark .modal-box:not(.emergency-calm-box):not(.cozy-cafe-modal-box):not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) {
   background: #ffffff !important;
   color: #0f172a !important;
   box-shadow: 0 25px 60px rgba(0, 0, 0, 0.75) !important;
 }
 
-body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) .modal-subtitle,
-[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) .modal-subtitle,
-.mode-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) .modal-subtitle {
+body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) .modal-subtitle,
+[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) .modal-subtitle,
+.mode-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) .modal-subtitle {
   color: #475569 !important;
 }
 
 .modal-lead-text,
-.modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-lead-text,
-body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-lead-text,
-[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-lead-text,
-body.theme-light .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-lead-text,
-[data-theme="light"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-lead-text {
+.modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-lead-text,
+body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-lead-text,
+[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-lead-text,
+body.theme-light .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-lead-text,
+[data-theme="light"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-lead-text {
   color: #334155 !important;
   font-size: 0.88rem !important;
 }
 
-body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-tab,
-[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-tab {
+body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-tab,
+[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-tab {
   color: #64748b !important;
 }
 
-body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-tab.active,
-[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box) .modal-tab.active {
+body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-tab.active,
+[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box) .modal-tab.active {
   color: #0d9488 !important;
 }
 
-body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) label,
-[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) label {
+body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) label,
+[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) label {
   color: #1e293b !important;
 }
 
-body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) p:not(.post-preview-desc),
-[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) p:not(.post-preview-desc) {
+body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) p:not(.post-preview-desc),
+[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) p:not(.post-preview-desc) {
   color: #334155 !important;
 }
 
@@ -4608,8 +4608,8 @@ body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not
   color: var(--preview-desc-color, rgba(255, 255, 255, 0.9)) !important;
 }
 
-body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) .form-group input,
-[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.media-capture-modal) .form-group input {
+body.theme-dark .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) .form-group input,
+[data-theme="dark"] .modal-box:not(.auth-modal-box):not(.edit-profile-modal-box):not(.create-post-modal-box):not(.edit-post-modal-box):not(.media-capture-modal) .form-group input {
   background: #ffffff !important;
   color: #0f172a !important;
   border: 1px solid #cbd5e1 !important;
@@ -29092,7 +29092,8 @@ body.theme-dark .auth-modal-box .auth-google-fallback-btn,
 }
 
 .edit-profile-modal-box,
-.create-post-modal-box {
+.create-post-modal-box,
+.edit-post-modal-box {
   margin: auto 0 !important;
   max-height: calc(100dvh - 44px) !important;
   overflow-y: auto !important;
@@ -29276,6 +29277,9 @@ body.theme-dark .edit-profile-modal-box,
 body.theme-dark .create-post-modal-box,
 [data-theme="dark"] .create-post-modal-box,
 .mode-dark .create-post-modal-box,
+body.theme-dark .edit-post-modal-box,
+[data-theme="dark"] .edit-post-modal-box,
+.mode-dark .edit-post-modal-box,
 body.theme-dark .media-capture-modal,
 [data-theme="dark"] .media-capture-modal,
 .mode-dark .media-capture-modal {
@@ -29287,47 +29291,65 @@ body.theme-dark .media-capture-modal,
 
 body.theme-dark .edit-profile-modal-box .modal-heading,
 body.theme-dark .create-post-modal-box .modal-heading,
+body.theme-dark .edit-post-modal-box .modal-heading,
 body.theme-dark .media-capture-modal .modal-heading,
 [data-theme="dark"] .edit-profile-modal-box .modal-heading,
 [data-theme="dark"] .create-post-modal-box .modal-heading,
+[data-theme="dark"] .edit-post-modal-box .modal-heading,
 [data-theme="dark"] .media-capture-modal .modal-heading,
 .mode-dark .edit-profile-modal-box .modal-heading,
 .mode-dark .create-post-modal-box .modal-heading,
+.mode-dark .edit-post-modal-box .modal-heading,
 .mode-dark .media-capture-modal .modal-heading {
   color: #f8fafc !important;
 }
 
 body.theme-dark .edit-profile-modal-box .modal-subtitle,
 body.theme-dark .create-post-modal-box .modal-subtitle,
+body.theme-dark .edit-post-modal-box .modal-subtitle,
 body.theme-dark .edit-profile-modal-box .modal-muted-text,
 body.theme-dark .create-post-modal-box .modal-muted-text,
+body.theme-dark .edit-post-modal-box .modal-muted-text,
 [data-theme="dark"] .edit-profile-modal-box .modal-subtitle,
 [data-theme="dark"] .create-post-modal-box .modal-subtitle,
+[data-theme="dark"] .edit-post-modal-box .modal-subtitle,
+[data-theme="dark"] .edit-post-modal-box .modal-muted-text,
 .mode-dark .edit-profile-modal-box .modal-subtitle,
 .mode-dark .create-post-modal-box .modal-subtitle,
+.mode-dark .edit-post-modal-box .modal-subtitle,
 .mode-dark .edit-profile-modal-box .modal-muted-text,
-.mode-dark .create-post-modal-box .modal-muted-text {
+.mode-dark .create-post-modal-box .modal-muted-text,
+.mode-dark .edit-post-modal-box .modal-muted-text {
   color: #94a3b8 !important;
 }
 
 body.theme-dark .edit-profile-modal-box label,
 body.theme-dark .create-post-modal-box label,
+body.theme-dark .edit-post-modal-box label,
 body.theme-dark .edit-profile-modal-box .modal-section-heading,
+body.theme-dark .edit-post-modal-box .modal-section-heading,
 [data-theme="dark"] .edit-profile-modal-box label,
 [data-theme="dark"] .create-post-modal-box label,
+[data-theme="dark"] .edit-post-modal-box label,
+[data-theme="dark"] .edit-post-modal-box .modal-section-heading,
 .mode-dark .edit-profile-modal-box label,
 .mode-dark .create-post-modal-box label,
-.mode-dark .edit-profile-modal-box .modal-section-heading {
+.mode-dark .edit-post-modal-box label,
+.mode-dark .edit-profile-modal-box .modal-section-heading,
+.mode-dark .edit-post-modal-box .modal-section-heading {
   color: #e2e8f0 !important;
 }
 
 body.theme-dark .edit-profile-modal-box .modal-close-btn,
 body.theme-dark .create-post-modal-box .modal-close-btn,
+body.theme-dark .edit-post-modal-box .modal-close-btn,
 body.theme-dark .media-capture-modal .modal-close-btn,
 [data-theme="dark"] .edit-profile-modal-box .modal-close-btn,
 [data-theme="dark"] .create-post-modal-box .modal-close-btn,
+[data-theme="dark"] .edit-post-modal-box .modal-close-btn,
 .mode-dark .edit-profile-modal-box .modal-close-btn,
-.mode-dark .create-post-modal-box .modal-close-btn {
+.mode-dark .create-post-modal-box .modal-close-btn,
+.mode-dark .edit-post-modal-box .modal-close-btn {
   background: #1e293b !important;
   color: #e2e8f0 !important;
   border-color: #475569 !important;
@@ -29357,18 +29379,27 @@ body.theme-dark .edit-profile-modal-box select,
 body.theme-dark .create-post-modal-box input,
 body.theme-dark .create-post-modal-box textarea,
 body.theme-dark .create-post-modal-box select,
+body.theme-dark .edit-post-modal-box input,
+body.theme-dark .edit-post-modal-box textarea,
+body.theme-dark .edit-post-modal-box select,
 [data-theme="dark"] .edit-profile-modal-box input,
 [data-theme="dark"] .edit-profile-modal-box textarea,
 [data-theme="dark"] .edit-profile-modal-box select,
 [data-theme="dark"] .create-post-modal-box input,
 [data-theme="dark"] .create-post-modal-box textarea,
 [data-theme="dark"] .create-post-modal-box select,
+[data-theme="dark"] .edit-post-modal-box input,
+[data-theme="dark"] .edit-post-modal-box textarea,
+[data-theme="dark"] .edit-post-modal-box select,
 .mode-dark .edit-profile-modal-box input,
 .mode-dark .edit-profile-modal-box textarea,
 .mode-dark .edit-profile-modal-box select,
 .mode-dark .create-post-modal-box input,
 .mode-dark .create-post-modal-box textarea,
-.mode-dark .create-post-modal-box select {
+.mode-dark .create-post-modal-box select,
+.mode-dark .edit-post-modal-box input,
+.mode-dark .edit-post-modal-box textarea,
+.mode-dark .edit-post-modal-box select {
   background: #1e293b !important;
   color: #f8fafc !important;
   border-color: #475569 !important;
@@ -29378,17 +29409,26 @@ body.theme-dark .edit-profile-modal-box input::placeholder,
 body.theme-dark .edit-profile-modal-box textarea::placeholder,
 body.theme-dark .create-post-modal-box input::placeholder,
 body.theme-dark .create-post-modal-box textarea::placeholder,
+body.theme-dark .edit-post-modal-box input::placeholder,
+body.theme-dark .edit-post-modal-box textarea::placeholder,
+[data-theme="dark"] .edit-post-modal-box input::placeholder,
+[data-theme="dark"] .edit-post-modal-box textarea::placeholder,
 .mode-dark .edit-profile-modal-box input::placeholder,
 .mode-dark .edit-profile-modal-box textarea::placeholder,
 .mode-dark .create-post-modal-box input::placeholder,
-.mode-dark .create-post-modal-box textarea::placeholder {
+.mode-dark .create-post-modal-box textarea::placeholder,
+.mode-dark .edit-post-modal-box input::placeholder,
+.mode-dark .edit-post-modal-box textarea::placeholder {
   color: #94a3b8 !important;
 }
 
 body.theme-dark .edit-profile-modal-box .modal-surface-box,
 body.theme-dark .create-post-modal-box .modal-surface-box,
+body.theme-dark .edit-post-modal-box .modal-surface-box,
+[data-theme="dark"] .edit-post-modal-box .modal-surface-box,
 .mode-dark .edit-profile-modal-box .modal-surface-box,
-.mode-dark .create-post-modal-box .modal-surface-box {
+.mode-dark .create-post-modal-box .modal-surface-box,
+.mode-dark .edit-post-modal-box .modal-surface-box {
   background: #1e293b !important;
   border-color: #334155 !important;
   color: #e2e8f0 !important;
@@ -29396,8 +29436,11 @@ body.theme-dark .create-post-modal-box .modal-surface-box,
 
 body.theme-dark .edit-profile-modal-box .modal-subcard-box,
 body.theme-dark .create-post-modal-box .modal-subcard-box,
+body.theme-dark .edit-post-modal-box .modal-subcard-box,
+[data-theme="dark"] .edit-post-modal-box .modal-subcard-box,
 .mode-dark .edit-profile-modal-box .modal-subcard-box,
-.mode-dark .create-post-modal-box .modal-subcard-box {
+.mode-dark .create-post-modal-box .modal-subcard-box,
+.mode-dark .edit-post-modal-box .modal-subcard-box {
   background: #0f172a !important;
   border-color: #334155 !important;
   color: #e2e8f0 !important;
@@ -29405,23 +29448,35 @@ body.theme-dark .create-post-modal-box .modal-subcard-box,
 
 body.theme-dark .edit-profile-modal-box .modal-toggle-pill-btn,
 body.theme-dark .create-post-modal-box .modal-choice-btn,
+body.theme-dark .edit-post-modal-box .modal-choice-btn,
 body.theme-dark .edit-profile-modal-box .page-btn,
 body.theme-dark .create-post-modal-box .page-btn,
+body.theme-dark .edit-post-modal-box .page-btn,
 body.theme-dark .media-capture-modal .page-btn,
 body.theme-dark .edit-profile-modal-box .toolbar-btn,
+body.theme-dark .edit-post-modal-box .toolbar-btn,
+[data-theme="dark"] .edit-post-modal-box .page-btn,
+[data-theme="dark"] .edit-post-modal-box .toolbar-btn,
+[data-theme="dark"] .edit-post-modal-box .modal-choice-btn,
 .mode-dark .edit-profile-modal-box .modal-toggle-pill-btn,
 .mode-dark .create-post-modal-box .modal-choice-btn,
+.mode-dark .edit-post-modal-box .modal-choice-btn,
 .mode-dark .edit-profile-modal-box .page-btn,
 .mode-dark .create-post-modal-box .page-btn,
+.mode-dark .edit-post-modal-box .page-btn,
 .mode-dark .media-capture-modal .page-btn,
-.mode-dark .edit-profile-modal-box .toolbar-btn {
+.mode-dark .edit-profile-modal-box .toolbar-btn,
+.mode-dark .edit-post-modal-box .toolbar-btn {
   background: #1e293b !important;
   border-color: #475569 !important;
   color: #e2e8f0 !important;
 }
 
 body.theme-dark .create-post-modal-box .modal-choice-btn.is-selected,
-.mode-dark .create-post-modal-box .modal-choice-btn.is-selected {
+body.theme-dark .edit-post-modal-box .modal-choice-btn.is-selected,
+[data-theme="dark"] .edit-post-modal-box .modal-choice-btn.is-selected,
+.mode-dark .create-post-modal-box .modal-choice-btn.is-selected,
+.mode-dark .edit-post-modal-box .modal-choice-btn.is-selected {
   background: rgba(20, 184, 166, 0.2) !important;
   border-color: #2dd4bf !important;
   color: #5eead4 !important;
@@ -29476,46 +29531,84 @@ body.theme-dark .create-post-modal-box .doc-import-bar,
 }
 
 body.theme-dark .create-post-modal-box .rich-visual-editor-container,
-.mode-dark .create-post-modal-box .rich-visual-editor-container {
+body.theme-dark .edit-post-modal-box .rich-visual-editor-container,
+[data-theme="dark"] .edit-post-modal-box .rich-visual-editor-container,
+.mode-dark .create-post-modal-box .rich-visual-editor-container,
+.mode-dark .edit-post-modal-box .rich-visual-editor-container {
   background: #1e293b !important;
   border-color: #475569 !important;
 }
 
 body.theme-dark .create-post-modal-box .visual-toolbar,
-.mode-dark .create-post-modal-box .visual-toolbar {
+body.theme-dark .edit-post-modal-box .visual-toolbar,
+[data-theme="dark"] .edit-post-modal-box .visual-toolbar,
+.mode-dark .create-post-modal-box .visual-toolbar,
+.mode-dark .edit-post-modal-box .visual-toolbar {
   background: #0f172a !important;
   border-color: #334155 !important;
 }
 
 body.theme-dark .create-post-modal-box .visual-editor-canvas,
+body.theme-dark .edit-post-modal-box .visual-editor-canvas,
+[data-theme="dark"] .edit-post-modal-box .visual-editor-canvas,
+[data-theme="dark"] .edit-post-modal-box .visual-editor-canvas:focus,
 .mode-dark .create-post-modal-box .visual-editor-canvas,
+.mode-dark .edit-post-modal-box .visual-editor-canvas,
 body.theme-dark .create-post-modal-box .visual-editor-canvas:focus,
-.mode-dark .create-post-modal-box .visual-editor-canvas:focus {
+body.theme-dark .edit-post-modal-box .visual-editor-canvas:focus,
+.mode-dark .create-post-modal-box .visual-editor-canvas:focus,
+.mode-dark .edit-post-modal-box .visual-editor-canvas:focus {
   background: #1e293b !important;
   color: #f8fafc !important;
 }
 
+body.theme-dark .edit-post-modal-box .preview-pane,
+body.theme-dark .create-post-modal-box .preview-pane,
+[data-theme="dark"] .edit-post-modal-box .preview-pane,
+[data-theme="dark"] .create-post-modal-box .preview-pane,
+.mode-dark .edit-post-modal-box .preview-pane,
+.mode-dark .create-post-modal-box .preview-pane {
+  background: #1e293b !important;
+  border-color: #475569 !important;
+  color: #f1f5f9 !important;
+}
+
 body.theme-dark .create-post-modal-box .post-atmosphere-selector-card,
 body.theme-dark .create-post-modal-box .personal-music-form-card,
+body.theme-dark .edit-post-modal-box .post-atmosphere-selector-card,
+body.theme-dark .edit-post-modal-box .personal-music-form-card,
+[data-theme="dark"] .edit-post-modal-box .post-atmosphere-selector-card,
+[data-theme="dark"] .edit-post-modal-box .personal-music-form-card,
 .mode-dark .create-post-modal-box .post-atmosphere-selector-card,
-.mode-dark .create-post-modal-box .personal-music-form-card {
+.mode-dark .create-post-modal-box .personal-music-form-card,
+.mode-dark .edit-post-modal-box .post-atmosphere-selector-card,
+.mode-dark .edit-post-modal-box .personal-music-form-card {
   background: #1e293b !important;
   border-color: rgba(56, 189, 248, 0.35) !important;
   color: #e2e8f0 !important;
 }
 
 body.theme-dark .create-post-modal-box .modal-accent-title,
-.mode-dark .create-post-modal-box .modal-accent-title {
+body.theme-dark .edit-post-modal-box .modal-accent-title,
+[data-theme="dark"] .edit-post-modal-box .modal-accent-title,
+.mode-dark .create-post-modal-box .modal-accent-title,
+.mode-dark .edit-post-modal-box .modal-accent-title {
   color: #5eead4 !important;
 }
 
 body.theme-dark .create-post-modal-box .modal-indigo-title,
-.mode-dark .create-post-modal-box .modal-indigo-title {
+body.theme-dark .edit-post-modal-box .modal-indigo-title,
+[data-theme="dark"] .edit-post-modal-box .modal-indigo-title,
+.mode-dark .create-post-modal-box .modal-indigo-title,
+.mode-dark .edit-post-modal-box .modal-indigo-title {
   color: #a5b4fc !important;
 }
 
 body.theme-dark .create-post-modal-box .modal-emoji-chip,
-.mode-dark .create-post-modal-box .modal-emoji-chip {
+body.theme-dark .edit-post-modal-box .modal-emoji-chip,
+[data-theme="dark"] .edit-post-modal-box .modal-emoji-chip,
+.mode-dark .create-post-modal-box .modal-emoji-chip,
+.mode-dark .edit-post-modal-box .modal-emoji-chip {
   background: #0f172a !important;
   border-color: #475569 !important;
 }
@@ -29529,8 +29622,11 @@ body.theme-dark .edit-profile-modal-box .profile-modal-surface-override,
 
 body.theme-dark .edit-profile-modal-box .alert-message.error,
 body.theme-dark .create-post-modal-box .alert-message.error,
+body.theme-dark .edit-post-modal-box .modal-error,
+[data-theme="dark"] .edit-post-modal-box .modal-error,
 .mode-dark .edit-profile-modal-box .alert-message.error,
-.mode-dark .create-post-modal-box .alert-message.error {
+.mode-dark .create-post-modal-box .alert-message.error,
+.mode-dark .edit-post-modal-box .modal-error {
   background: rgba(127, 29, 29, 0.45) !important;
   border-color: rgba(248, 113, 113, 0.55) !important;
   color: #fecaca !important;
@@ -29543,6 +29639,38 @@ body.theme-dark .create-post-modal-box .alert-message.success,
   background: rgba(6, 78, 59, 0.48) !important;
   border-color: rgba(52, 211, 153, 0.5) !important;
   color: #bbf7d0 !important;
+}
+
+.modal-safety-warning-box {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  color: #92400e;
+  font-size: 0.84rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+body.theme-dark .edit-post-modal-box .modal-safety-warning-box,
+body.theme-dark .create-post-modal-box .modal-safety-warning-box,
+[data-theme="dark"] .edit-post-modal-box .modal-safety-warning-box,
+[data-theme="dark"] .create-post-modal-box .modal-safety-warning-box,
+.mode-dark .edit-post-modal-box .modal-safety-warning-box,
+.mode-dark .create-post-modal-box .modal-safety-warning-box {
+  background: rgba(120, 53, 15, 0.35) !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  color: #fde68a !important;
+}
+
+body.theme-dark .edit-post-modal-box .atmosphere-choice-btn:not(.is-selected),
+[data-theme="dark"] .edit-post-modal-box .atmosphere-choice-btn:not(.is-selected),
+.mode-dark .edit-post-modal-box .atmosphere-choice-btn:not(.is-selected) {
+  background: #0f172a !important;
+  border-color: #334155 !important;
+  color: #cbd5e1 !important;
 }
 
 .atmosphere-choice-btn {
@@ -29660,57 +29788,74 @@ body.theme-dark .create-post-modal-box .alert-message.success,
 
 body.theme-dark .edit-profile-modal-box .modal-section-heading,
 body.theme-dark .create-post-modal-box .modal-section-heading,
+body.theme-dark .edit-post-modal-box .modal-section-heading,
 [data-theme="dark"] .edit-profile-modal-box .modal-section-heading,
 [data-theme="dark"] .create-post-modal-box .modal-section-heading,
+[data-theme="dark"] .edit-post-modal-box .modal-section-heading,
 .mode-dark .edit-profile-modal-box .modal-section-heading,
-.mode-dark .create-post-modal-box .modal-section-heading {
+.mode-dark .create-post-modal-box .modal-section-heading,
+.mode-dark .edit-post-modal-box .modal-section-heading {
   color: #f1f5f9 !important;
 }
 
 body.theme-dark .edit-profile-modal-box .modal-muted-text,
 body.theme-dark .create-post-modal-box .modal-muted-text,
+body.theme-dark .edit-post-modal-box .modal-muted-text,
 [data-theme="dark"] .edit-profile-modal-box .modal-muted-text,
 [data-theme="dark"] .create-post-modal-box .modal-muted-text,
+[data-theme="dark"] .edit-post-modal-box .modal-muted-text,
 .mode-dark .edit-profile-modal-box .modal-muted-text,
-.mode-dark .create-post-modal-box .modal-muted-text {
+.mode-dark .create-post-modal-box .modal-muted-text,
+.mode-dark .edit-post-modal-box .modal-muted-text {
   color: #94a3b8 !important;
 }
 
 body.theme-dark .edit-profile-modal-box .modal-indigo-title,
 body.theme-dark .create-post-modal-box .modal-indigo-title,
+body.theme-dark .edit-post-modal-box .modal-indigo-title,
 [data-theme="dark"] .edit-profile-modal-box .modal-indigo-title,
 [data-theme="dark"] .create-post-modal-box .modal-indigo-title,
+[data-theme="dark"] .edit-post-modal-box .modal-indigo-title,
 .mode-dark .edit-profile-modal-box .modal-indigo-title,
-.mode-dark .create-post-modal-box .modal-indigo-title {
+.mode-dark .create-post-modal-box .modal-indigo-title,
+.mode-dark .edit-post-modal-box .modal-indigo-title {
   color: #a5b4fc !important;
 }
 
 body.theme-dark .edit-profile-modal-box .modal-accent-title,
 body.theme-dark .create-post-modal-box .modal-accent-title,
+body.theme-dark .edit-post-modal-box .modal-accent-title,
 [data-theme="dark"] .edit-profile-modal-box .modal-accent-title,
 [data-theme="dark"] .create-post-modal-box .modal-accent-title,
+[data-theme="dark"] .edit-post-modal-box .modal-accent-title,
 .mode-dark .edit-profile-modal-box .modal-accent-title,
-.mode-dark .create-post-modal-box .modal-accent-title {
+.mode-dark .create-post-modal-box .modal-accent-title,
+.mode-dark .edit-post-modal-box .modal-accent-title {
   color: #5eead4 !important;
 }
 
 [data-theme="dark"] .edit-profile-modal-box .modal-surface-box,
-[data-theme="dark"] .create-post-modal-box .modal-surface-box {
+[data-theme="dark"] .create-post-modal-box .modal-surface-box,
+[data-theme="dark"] .edit-post-modal-box .modal-surface-box {
   background: #1e293b !important;
   border-color: #334155 !important;
   color: #e2e8f0 !important;
 }
 
 [data-theme="dark"] .edit-profile-modal-box .modal-subcard-box,
-[data-theme="dark"] .create-post-modal-box .modal-subcard-box {
+[data-theme="dark"] .create-post-modal-box .modal-subcard-box,
+[data-theme="dark"] .edit-post-modal-box .modal-subcard-box {
   background: #0f172a !important;
   border-color: #334155 !important;
   color: #e2e8f0 !important;
 }
 
 body.theme-dark .create-post-modal-box .atmosphere-choice-btn:not(.is-selected),
+body.theme-dark .edit-post-modal-box .atmosphere-choice-btn:not(.is-selected),
 [data-theme="dark"] .create-post-modal-box .atmosphere-choice-btn:not(.is-selected),
-.mode-dark .create-post-modal-box .atmosphere-choice-btn:not(.is-selected) {
+[data-theme="dark"] .edit-post-modal-box .atmosphere-choice-btn:not(.is-selected),
+.mode-dark .create-post-modal-box .atmosphere-choice-btn:not(.is-selected),
+.mode-dark .edit-post-modal-box .atmosphere-choice-btn:not(.is-selected) {
   background: #0f172a !important;
   border-color: #334155 !important;
   color: #cbd5e1 !important;
@@ -29808,28 +29953,40 @@ body.theme-dark .edit-profile-modal-box .modal-verified-banner-sub,
 }
 
 body.theme-dark .edit-profile-modal-box .profile-choice-tile,
+body.theme-dark .edit-post-modal-box .profile-choice-tile,
 [data-theme="dark"] .edit-profile-modal-box .profile-choice-tile,
-.mode-dark .edit-profile-modal-box .profile-choice-tile {
+[data-theme="dark"] .edit-post-modal-box .profile-choice-tile,
+.mode-dark .edit-profile-modal-box .profile-choice-tile,
+.mode-dark .edit-post-modal-box .profile-choice-tile {
   background: #1e293b !important;
   border-color: #334155 !important;
 }
 
 body.theme-dark .edit-profile-modal-box .profile-choice-tile.is-selected,
+body.theme-dark .edit-post-modal-box .profile-choice-tile.is-selected,
 [data-theme="dark"] .edit-profile-modal-box .profile-choice-tile.is-selected,
-.mode-dark .edit-profile-modal-box .profile-choice-tile.is-selected {
+[data-theme="dark"] .edit-post-modal-box .profile-choice-tile.is-selected,
+.mode-dark .edit-profile-modal-box .profile-choice-tile.is-selected,
+.mode-dark .edit-post-modal-box .profile-choice-tile.is-selected {
   background: rgba(20, 184, 166, 0.18) !important;
   border-color: #2dd4bf !important;
 }
 
 body.theme-dark .edit-profile-modal-box .profile-choice-title,
+body.theme-dark .edit-post-modal-box .profile-choice-title,
 [data-theme="dark"] .edit-profile-modal-box .profile-choice-title,
-.mode-dark .edit-profile-modal-box .profile-choice-title {
+[data-theme="dark"] .edit-post-modal-box .profile-choice-title,
+.mode-dark .edit-profile-modal-box .profile-choice-title,
+.mode-dark .edit-post-modal-box .profile-choice-title {
   color: #f8fafc !important;
 }
 
 body.theme-dark .edit-profile-modal-box .profile-choice-desc,
+body.theme-dark .edit-post-modal-box .profile-choice-desc,
 [data-theme="dark"] .edit-profile-modal-box .profile-choice-desc,
-.mode-dark .edit-profile-modal-box .profile-choice-desc {
+[data-theme="dark"] .edit-post-modal-box .profile-choice-desc,
+.mode-dark .edit-profile-modal-box .profile-choice-desc,
+.mode-dark .edit-post-modal-box .profile-choice-desc {
   color: #94a3b8 !important;
 }
 
@@ -29862,7 +30019,8 @@ body.theme-dark .logout-confirm-box p,
   }
 
   .edit-profile-modal-box,
-  .create-post-modal-box {
+  .create-post-modal-box,
+  .edit-post-modal-box {
     max-height: calc(100dvh - 28px) !important;
     padding: 18px 14px !important;
     border-radius: 16px !important;
