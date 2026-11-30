@@ -273,8 +273,16 @@ export const authService = {
     return apiClient.post(`/auth/recovery-verify/${encodeURIComponent(token)}`, { answers });
   },
 
-  googleLogin: async (credential) => {
-    const res = await apiClient.post('/auth/google', { credential });
+  googleLogin: async (authInput) => {
+    const payload =
+      authInput && typeof authInput === 'object'
+        ? {
+            ...(authInput.access_token ? { access_token: authInput.access_token } : {}),
+            ...(authInput.credential ? { credential: authInput.credential } : {}),
+          }
+        : { credential: authInput };
+
+    const res = await apiClient.post('/auth/google', payload);
     if (res?.data?.token) {
       saveSessionTokens(res.data);
     }

@@ -40,11 +40,16 @@ export const PostCard = ({ post }) => {
 
   const [isPlayingAi, setIsPlayingAi] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const [localSharesCount, setLocalSharesCount] = useState(post?.sharesCount || post?.repostCount || 0);
 
   // Predictive Post Detail Warm-Cache: Nạp trước bài viết âm thầm khi hover 120ms hoặc focus
   const hoverPrefetchTimerRef = useRef(null);
   const hoverAuthorPrefetchTimerRef = useRef(null);
+
+  useEffect(() => {
+    setVideoFailed(false);
+  }, [post?._id, post?.videoUrl, post?.coverImage]);
 
   const cancelPostPrefetch = () => {
     if (hoverPrefetchTimerRef.current) {
@@ -311,20 +316,31 @@ export const PostCard = ({ post }) => {
               background: '#000000',
             }}
           >
-            <video
-              key={primaryMediaUrl}
-              src={primaryMediaUrl}
-              controls
-              muted
-              preload="metadata"
-              playsInline
-              style={{
-                width: '100%',
-                maxHeight: '340px',
-                objectFit: 'contain',
-                display: 'block',
-              }}
-            />
+            {videoFailed ? (
+              <div className="video-media-error-fallback" style={{ minHeight: '190px' }}>
+                <span aria-hidden="true" style={{ fontSize: '2rem' }}>🎬</span>
+                <p style={{ margin: '6px 0' }}>Video tạm thời không khả dụng</p>
+                <Link to={`/post/${post.slug}`} className="reel-fallback-link">
+                  Xem chi tiết bài đăng &rarr;
+                </Link>
+              </div>
+            ) : (
+              <video
+                key={primaryMediaUrl}
+                src={primaryMediaUrl}
+                controls
+                muted
+                preload="metadata"
+                playsInline
+                style={{
+                  width: '100%',
+                  maxHeight: '340px',
+                  objectFit: 'contain',
+                  display: 'block',
+                }}
+                onError={() => setVideoFailed(true)}
+              />
+            )}
           </div>
         ) : (
           <Link to={`/post/${post.slug}`} className="card-img-link" title={post.title}>

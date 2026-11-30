@@ -9,6 +9,7 @@ import { loadStore, saveStore } from '../utils/persistentStore.js';
 import { maskSensitiveText, analyzeContentSafety } from '../utils/sensitiveFilter.js';
 import { createNotification } from '../services/notificationService.js';
 import { sanitizeSafeUrl } from '../utils/identifier-helper.js';
+import { sanitizeSubtitleToVtt } from '../utils/subtitle-sanitizer.js';
 
 const INVALID_AUTHOR_PLACEHOLDERS = new Set([
   'hình ảnh',
@@ -212,6 +213,7 @@ const normalizeMongoPost = (dbP) => {
     imageUrl: dbP.imageUrl || (resolvedType === 'photo' ? primaryMedia : ''),
     videoUrl: dbP.videoUrl || (resolvedType === 'video' ? primaryMedia : ''),
     caption: dbP.caption || (resolvedType !== 'article' ? dbP.content || '' : ''),
+    subtitleVtt: typeof dbP.subtitleVtt === 'string' ? dbP.subtitleVtt : '',
     readingTime: safeReadingTime,
     author: dbP.user?.name ? dbP.user.name : sanitizeAuthorName(dbP),
     authorJob: dbP.user?.jobTitle || dbP.authorJob,
@@ -1254,6 +1256,21 @@ export const createPost = async (req, res) => {
     const cleanCaption = postType !== 'article' ? cleanContent : '';
     const cleanTags = parsedTags.map((t) => maskSensitiveText(t));
 
+    let safeSubtitleVtt = '';
+    if (postType === 'video') {
+      const rawSubtitleInput = req.body.subtitleVtt !== undefined ? req.body.subtitleVtt : req.body.subtitles;
+      if (rawSubtitleInput !== undefined && rawSubtitleInput !== null && String(rawSubtitleInput).trim() !== '') {
+        try {
+          safeSubtitleVtt = sanitizeSubtitleToVtt(rawSubtitleInput, maskSensitiveText);
+        } catch (subErr) {
+          return sendError(res, {
+            message: subErr.message || 'Phụ đề video không hợp lệ.',
+            status: subErr.statusCode || 400,
+          });
+        }
+      }
+    }
+
     // Tính thời gian đọc an toàn >= 1 phút (không bao giờ âm hoặc 0)
     const computedReadingTime = computeSafeReadingTime({
       postType,
@@ -1320,6 +1337,7 @@ export const createPost = async (req, res) => {
       imageUrl: finalImageUrl,
       videoUrl: finalVideoUrl,
       caption: cleanCaption,
+      subtitleVtt: safeSubtitleVtt,
       readingTime: computedReadingTime,
       mediaUrls: finalMediaUrls,
       title: cleanTitle,
@@ -1508,6 +1526,25 @@ export const updatePost = async (req, res) => {
     const finalTags = parsedTags !== undefined
       ? parsedTags.map((t) => maskSensitiveText(t))
       : (Array.isArray(targetPost.tags) ? targetPost.tags : []);
+
+    let nextSubtitleVtt = typeof targetPost.subtitleVtt === 'string' ? targetPost.subtitleVtt : '';
+    const hasSubtitleField = req.body.subtitleVtt !== undefined || req.body.subtitles !== undefined;
+    if (effectivePostType !== 'video') {
+      nextSubtitleVtt = '';
+    } else if (hasSubtitleField) {
+      const rawSubInput = req.body.subtitleVtt !== undefined ? req.body.subtitleVtt : req.body.subtitles;
+      try {
+        nextSubtitleVtt =
+          rawSubInput && String(rawSubInput).trim()
+            ? sanitizeSubtitleToVtt(rawSubInput, maskSensitiveText)
+            : '';
+      } catch (subErr) {
+        return sendError(res, {
+          message: subErr.message || 'Phụ đề video không hợp lệ.',
+          status: subErr.statusCode || 400,
+        });
+      }
+    }
     const safety = analyzeContentSafety(finalTitle, finalSummary, finalContent, finalTags);
 
     let nextSlug = targetPost.slug;
@@ -1556,6 +1593,7 @@ export const updatePost = async (req, res) => {
         imageUrl: nextImageUrl,
         videoUrl: nextVideoUrl,
         caption: effectivePostType !== 'article' ? finalContent : existing.caption || '',
+        subtitleVtt: nextSubtitleVtt,
         mediaUrls: finalMediaUrls,
         title: finalTitle,
         slug: nextSlug,
@@ -1617,6 +1655,9 @@ export const updatePost = async (req, res) => {
         if (nextVideoUrl !== undefined) dbPost.videoUrl = nextVideoUrl;
         if (effectivePostType !== 'article') {
           dbPost.caption = finalContent;
+        }
+        if (effectivePostType !== 'video' || hasSubtitleField) {
+          dbPost.subtitleVtt = nextSubtitleVtt;
         }
         if (req.body.mediaUrls !== undefined && Array.isArray(req.body.mediaUrls)) {
           dbPost.mediaUrls = finalMediaUrls;

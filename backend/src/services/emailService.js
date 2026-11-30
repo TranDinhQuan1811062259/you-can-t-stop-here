@@ -267,7 +267,7 @@ export const sendOtpEmail = async (toEmail, otpCode, type = 'login') => {
       html: htmlContent,
     };
 
-    console.log(`[EMAIL SERVICE] 📤 Đang gửi thư chứa mã OTP [${otpCode}] tới: ${toEmail}...`);
+    console.log(`[EMAIL SERVICE] 📤 Đang gửi thư chứa mã OTP tới: ${toEmail}...`);
     const info = await transporter.sendMail(mailOptions);
     console.log(`[EMAIL SERVICE] ✅ ĐÃ GỬI THÀNH CÔNG VÀO HÒM THƯ GMAIL THẬT: ${toEmail} (ID: ${info.messageId})`);
 

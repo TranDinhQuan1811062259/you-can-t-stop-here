@@ -14,6 +14,7 @@ import { CinemaReadingOverlay } from '../components/blog/CinemaReadingOverlay';
 import { PostAudioPlayer } from '../components/blog/PostAudioPlayer';
 import { UserPersonalMusicCard } from '../components/common/UserPersonalMusicCard';
 import { PostAtmosphereSoundBar } from '../components/blog/PostAtmosphereSoundBar';
+import { SubtitledVideoPlayer } from '../components/blog/SubtitledVideoPlayer';
 import { ATMOSPHERE_THEMES, BACKGROUND_PRESETS } from '../utils/postAtmosphereEngine';
 import { SharePostModal } from '../components/blog/SharePostModal';
 import { IdleWeatherText } from '../components/common/IdleWeatherText';
@@ -48,6 +49,7 @@ export const PostDetailPage = () => {
   const [adminApproving, setAdminApproving] = useState(false);
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [isDeletingPost, setIsDeletingPost] = useState(false);
+  const [failedRecentVideoIds, setFailedRecentVideoIds] = useState({});
 
   // 📖 Thanh tiến trình đọc bài viết (Reading Progress Bar)
   const [readingProgress, setReadingProgress] = useState(0);
@@ -1273,13 +1275,14 @@ export const PostDetailPage = () => {
                   if (!safePrimaryMedia) return null;
                   return (
                     <div style={{ borderRadius: '16px', overflow: 'hidden', marginBottom: '24px', background: '#000000' }}>
-                      <video
-                        key={safePrimaryMedia}
+                      <SubtitledVideoPlayer
                         src={safePrimaryMedia}
+                        subtitleVtt={post.subtitleVtt || ''}
                         controls
                         preload="metadata"
                         playsInline
                         style={{ width: '100%', maxHeight: '520px', display: 'block', objectFit: 'contain' }}
+                        fallbackTitle="Video không khả dụng hoặc liên kết cũ đã hỏng"
                       />
                     </div>
                   );
@@ -1374,8 +1377,10 @@ export const PostDetailPage = () => {
               {/* Thanh Điều Khiển Không Gian Cảm Xúc & Âm Thanh Đặc Trưng */}
               <PostAtmosphereSoundBar atmosphere={postAtmosphere} postTitle={post.title} />
 
-              {/* Trình Đọc Bài Viết A.I Thông Minh Bằng Giọng Cảm Xúc & Giọng Nhân Bản */}
-              <PostAudioPlayer post={post} />
+              {/* Trình Đọc Bài Viết A.I (ẩn hoàn toàn đối với định dạng Video Ngắn) */}
+              {(post.postType || post.type || 'article') !== 'video' && (
+                <PostAudioPlayer post={post} />
+              )}
 
               {/* 🎵 Thẻ Nhạc Cá Nhân Người Viết Đính Kèm (Spotify / SoundCloud / YouTube Music / Zing MP3) */}
               {post.personalMusic && post.personalMusic.url && post.personalMusic.enabled !== false && (
@@ -1726,7 +1731,8 @@ export const PostDetailPage = () => {
                   const rIsVideo =
                     !rYtId &&
                     isVideoUrl(rSafeThumb, rFormat === 'video' ? 'video' : '') &&
-                    !rSafeThumb.endsWith('/images/sun.jpg');
+                    !rSafeThumb.endsWith('/images/sun.jpg') &&
+                    !failedRecentVideoIds[String(rPost._id)];
 
                   return (
                     <div key={rPost._id} className="recent-post-item">
@@ -1738,6 +1744,9 @@ export const PostDetailPage = () => {
                           preload="metadata"
                           className="recent-post-thumb"
                           style={{ background: '#0f172a' }}
+                          onError={() =>
+                            setFailedRecentVideoIds((prev) => ({ ...prev, [String(rPost._id)]: true }))
+                          }
                         />
                       ) : (
                         <img

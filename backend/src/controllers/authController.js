@@ -2490,7 +2490,7 @@ export const googleLogin = async (req, res) => {
 
     if (!tokenInput) {
       return sendError(res, {
-        message: 'Thiếu Google credential ID token.',
+        message: 'Thiếu Google credential hoặc access_token.',
         status: 400,
       });
     }
@@ -2512,7 +2512,14 @@ export const googleLogin = async (req, res) => {
           idToken: tokenInput,
           audience: clientId,
         });
-        payload = ticket.getPayload();
+        const ticketPayload = ticket.getPayload();
+        payload = {
+          sub: ticketPayload?.sub,
+          email: ticketPayload?.email,
+          email_verified: ticketPayload?.email_verified === true,
+          name: ticketPayload?.name,
+          picture: ticketPayload?.picture,
+        };
       } catch (verifyErr) {
         return sendError(res, {
           message: 'Token Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.',
@@ -2533,7 +2540,7 @@ export const googleLogin = async (req, res) => {
         payload = {
           sub: userInfo.sub,
           email: userInfo.email,
-          email_verified: userInfo.email_verified !== false,
+          email_verified: userInfo.email_verified === true,
           name: userInfo.name,
           picture: userInfo.picture,
         };
@@ -2546,14 +2553,14 @@ export const googleLogin = async (req, res) => {
       }
     }
 
-    if (!payload?.email) {
+    if (!payload?.email || !payload?.sub) {
       return sendError(res, {
-        message: 'Tài khoản Google chưa cấp quyền truy cập địa chỉ Email.',
+        message: 'Tài khoản Google chưa cấp quyền truy cập thông tin định danh và Email.',
         status: 400,
       });
     }
 
-    if (payload.email_verified === false) {
+    if (payload.email_verified !== true) {
       return sendError(res, {
         message: 'Địa chỉ Email Google này chưa được Google xác minh.',
         status: 403,
@@ -2561,9 +2568,16 @@ export const googleLogin = async (req, res) => {
     }
 
     const cleanEmail = normalizeEmail(payload.email);
+    if (!isValidEmail(cleanEmail)) {
+      return sendError(res, {
+        message: 'Địa chỉ Email trả về từ Google không hợp lệ.',
+        status: 400,
+      });
+    }
     const googleSub = String(payload.sub || '').trim();
-    const googleName = String(payload.name || cleanEmail.split('@')[0] || 'Thành viên Google').trim();
-    const googlePicture = String(payload.picture || '').trim();
+    const googleName = String(payload.name || cleanEmail.split('@')[0] || 'Thành viên Google').trim().slice(0, 60);
+    const pictureCheck = sanitizeSafeUrl(payload.picture || '', { allowRelative: false, allowDataImage: false });
+    const googlePicture = pictureCheck.valid ? pictureCheck.value.slice(0, 1200) : '';
     const adminEmailEnv = getConfiguredAdminEmail();
 
     let user = await User.findOne({

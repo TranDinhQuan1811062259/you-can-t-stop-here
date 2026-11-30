@@ -1495,6 +1495,21 @@ export const Header = () => {
           <div className="header-user-wrap">
             {isLoggedIn ? (
               <div className="header-user-badge">
+                {/* Nút Hành Động Nhanh: + Viết bài */}
+                <button
+                  type="button"
+                  className="header-quick-write-btn"
+                  onClick={() => {
+                    playClickSound();
+                    setIsCreateOpen(true);
+                  }}
+                  title="Viết bài tâm sự, khoảnh khắc ảnh hoặc video ngắn mới"
+                  aria-label="Viết bài mới"
+                >
+                  <i className="fa-solid fa-plus" aria-hidden="true"></i>
+                  <span className="header-quick-write-text">Viết bài</span>
+                </button>
+
                 {/* Chuông Thông Báo (Lời mời kết bạn, tin nhắn, tương tác bài viết) */}
                 <div className="header-notif-bell-container" style={{ position: 'relative' }}>
                   <button

@@ -28,6 +28,10 @@ const postSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    subtitleVtt: {
+      type: String,
+      default: '',
+    },
     readingTime: {
       type: Number,
       default: 1,

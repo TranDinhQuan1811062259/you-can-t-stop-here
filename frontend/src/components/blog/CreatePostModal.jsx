@@ -10,6 +10,8 @@ import { formatPostContent } from '../../utils/contentFormatter';
 import { maskSensitiveText, analyzeContentSafety } from '../../utils/sensitiveFilter';
 import { PostAtmosphereSelector } from './PostAtmosphereSelector';
 import { PersonalMusicFormInput } from './PersonalMusicFormInput';
+import { SmartHashtagInput } from './SmartHashtagInput';
+import { VideoSubtitlesInput } from './VideoSubtitlesInput';
 import { AsmrKeyboardToggle } from '../common/AsmrKeyboardToggle';
 import { PostSubmitAtmosphereOverlay } from './PostSubmitAtmosphereOverlay';
 import { getActiveSeason } from '../../utils/seasonUtils';
@@ -38,6 +40,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     category: DEFAULT_FALLBACK_CATEGORIES[0]._id,
     coverImage: '',
     tags: '',
+    subtitleVtt: '',
     showReactionCount: true,
     allowComments: true,
     visibility: 'public',
@@ -64,6 +67,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
   const [activeTab, setActiveTab] = useState('edit'); // 'edit' hoặc 'preview'
   const [postFormat, setPostFormat] = useState('article'); // 'article' | 'photo' | 'video'
   const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [subtitleValid, setSubtitleValid] = useState(true);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [compressingCover, setCompressingCover] = useState(false);
   const [isCoverCameraOpen, setIsCoverCameraOpen] = useState(false);
@@ -195,6 +199,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
           content: q.content || '',
           category: q.category || prev.category,
           tags: q.tags || '',
+          subtitleVtt: q.subtitleVtt || '',
           coverImage: q.coverImage || '',
           showReactionCount: q.showReactionCount !== false,
           allowComments: q.allowComments !== false,
@@ -223,7 +228,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
       const rawDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
       if (rawDraft) {
         const draft = JSON.parse(rawDraft);
-        if (draft && (draft.title || draft.content || draft.summary || draft.videoUrlInput)) {
+        if (draft && (draft.title || draft.content || draft.summary || draft.videoUrlInput || draft.subtitleVtt)) {
           setFormData((prev) => ({
             ...prev,
             title: draft.title || prev.title,
@@ -231,6 +236,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
             content: draft.content || prev.content,
             category: draft.category || prev.category,
             tags: draft.tags || prev.tags,
+            subtitleVtt: draft.subtitleVtt || prev.subtitleVtt,
           }));
           if (draft.postFormat) setPostFormat(draft.postFormat);
           if (draft.videoUrlInput) setVideoUrlInput(draft.videoUrlInput);
@@ -253,6 +259,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
           (formData.summary && formData.summary.trim()) ||
           (formData.content && formData.content.trim()) ||
           (formData.tags && formData.tags.trim()) ||
+          (formData.subtitleVtt && formData.subtitleVtt.trim()) ||
           (videoUrlInput && videoUrlInput.trim());
 
         if (hasContent) {
@@ -262,6 +269,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
             content: formData.content || '',
             category: formData.category || '',
             tags: formData.tags || '',
+            subtitleVtt: formData.subtitleVtt || '',
             postFormat,
             videoUrlInput,
             savedAt: Date.now(),
@@ -274,7 +282,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [isOpen, formData.title, formData.summary, formData.content, formData.category, formData.tags, postFormat, videoUrlInput]);
+  }, [isOpen, formData.title, formData.summary, formData.content, formData.category, formData.tags, formData.subtitleVtt, postFormat, videoUrlInput]);
 
   const revokeLocalPreview = useCallback(() => {
     if (localMediaPreviewRef.current && localMediaPreviewRef.current.startsWith('blob:')) {
@@ -335,6 +343,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
       summary: '',
       content: '',
       tags: '',
+      subtitleVtt: '',
       coverImage: '',
     }));
     setVideoUrlInput('');
@@ -902,6 +911,10 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
         setErrorMsg('Thước phim ngắn bắt buộc phải có đường dẫn Video hoặc quay/tải Video từ thiết bị!');
         return;
       }
+      if (!subtitleValid) {
+        setErrorMsg('Phụ đề Video hiện chưa hợp lệ hoặc vượt quá giới hạn 50KB. Vui lòng kiểm tra lại!');
+        return;
+      }
       finalCover = rawVideoCandidate;
       finalMediaUrls = [rawVideoCandidate];
       if (!finalTitle) {
@@ -941,6 +954,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
           category: currentCategory,
           coverImage: offlineSafeMedia || undefined,
           tags: formData.tags || '',
+          subtitleVtt: postFormat === 'video' ? formData.subtitleVtt || '' : '',
           videoUrlInput:
             videoUrlInput && !videoUrlInput.startsWith('data:') && !videoUrlInput.startsWith('blob:')
               ? videoUrlInput
@@ -1043,6 +1057,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
         imageUrl: postFormat !== 'video' ? finalCover : '',
         videoUrl: postFormat === 'video' ? finalCover : '',
         caption: postFormat !== 'article' ? cleanContent : '',
+        subtitleVtt: postFormat === 'video' ? formData.subtitleVtt || '' : '',
         mediaUrls: finalMediaUrls,
         title: cleanTitle,
         summary: cleanSummary,
@@ -1738,90 +1753,99 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
             </div>
           )}
 
-          <div className="form-group">
-            <label>Thẻ tag liên quan (cách nhau bằng dấu phẩy)</label>
-            <input
-              type="text"
-              name="tags"
-              placeholder="Burnout, OT, Deadline, Chuyển nghề, Quyết tâm"
-              value={formData.tags}
-              onChange={handleChange}
+          <SmartHashtagInput
+            value={formData.tags}
+            postFormat={postFormat}
+            onChange={(nextTags) => {
+              setFormData((prev) => ({ ...prev, tags: nextTags }));
+              setErrorMsg('');
+            }}
+          />
+
+          {postFormat === 'video' ? (
+            <VideoSubtitlesInput
+              value={formData.subtitleVtt}
+              onChange={(nextVtt) => {
+                setFormData((prev) => ({ ...prev, subtitleVtt: nextVtt }));
+                setErrorMsg('');
+              }}
+              onValidityChange={(isValid) => setSubtitleValid(isValid)}
             />
-          </div>
+          ) : (
+            <div className="form-group modal-surface-box modal-ai-voice-card" style={{ marginTop: '14px', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', marginLeft: 0, marginRight: 0 }}>
+              <label className="modal-indigo-title" style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '0.95rem' }}>
+                <span>🎧</span>
+                <span>Bản đọc truyền cảm & Giọng đọc tâm sự (Tiếng Việt)</span>
+              </label>
+              <p className="modal-muted-text" style={{ margin: '0 0 12px', fontSize: '0.8rem' }}>
+                Bạn có thể chọn giọng đọc Nam hoặc Nữ, ngữ điệu vùng miền (Bắc / Trung / Nam) và cảm xúc mặc định khi người nghe bấm nút "Nghe đọc".
+              </p>
 
-          <div className="form-group modal-surface-box modal-ai-voice-card" style={{ marginTop: '14px', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', marginLeft: 0, marginRight: 0 }}>
-            <label className="modal-indigo-title" style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '0.95rem' }}>
-              <span>🎧</span>
-              <span>Bản đọc truyền cảm & Giọng đọc tâm sự (Tiếng Việt)</span>
-            </label>
-            <p className="modal-muted-text" style={{ margin: '0 0 12px', fontSize: '0.8rem' }}>
-              Bạn có thể chọn giọng đọc Nam hoặc Nữ, ngữ điệu vùng miền (Bắc / Trung / Nam) và cảm xúc mặc định khi người nghe bấm nút "Nghe đọc".
-            </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px', marginBottom: '10px', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+                {/* Chọn Giới Tính Giọng Đọc */}
+                <div style={{ minWidth: 0, maxWidth: '100%' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                    👤 Giới tính giọng đọc:
+                  </label>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className={`modal-choice-btn ${formData.voiceGender === 'female' ? 'is-selected' : ''}`}
+                      onClick={() => setFormData((prev) => ({ ...prev, voiceGender: 'female' }))}
+                    >
+                      <span>👩</span>
+                      <span>Giọng Nữ</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`modal-choice-btn ${formData.voiceGender === 'male' ? 'is-selected' : ''}`}
+                      onClick={() => setFormData((prev) => ({ ...prev, voiceGender: 'male' }))}
+                    >
+                      <span>👨</span>
+                      <span>Giọng Nam</span>
+                    </button>
+                  </div>
+                </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px', marginBottom: '10px', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
-              {/* Chọn Giới Tính Giọng Đọc */}
-              <div style={{ minWidth: 0, maxWidth: '100%' }}>
-                <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                  👤 Giới tính giọng đọc:
-                </label>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    className={`modal-choice-btn ${formData.voiceGender === 'female' ? 'is-selected' : ''}`}
-                    onClick={() => setFormData((prev) => ({ ...prev, voiceGender: 'female' }))}
+                {/* Chọn Ngôn Ngữ Vùng Miền */}
+                <div style={{ minWidth: 0, maxWidth: '100%' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                    📍 Vùng miền đặc trưng:
+                  </label>
+                  <select
+                    name="voiceRegion"
+                    className="modal-theme-select"
+                    value={formData.voiceRegion || 'north'}
+                    onChange={handleChange}
                   >
-                    <span>👩</span>
-                    <span>Giọng Nữ</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`modal-choice-btn ${formData.voiceGender === 'male' ? 'is-selected' : ''}`}
-                    onClick={() => setFormData((prev) => ({ ...prev, voiceGender: 'male' }))}
-                  >
-                    <span>👨</span>
-                    <span>Giọng Nam</span>
-                  </button>
+                    <option value="north">🏛️ Miền Bắc (Hà Nội - Chuẩn thanh lịch, đĩnh đạc)</option>
+                    <option value="central">🏖️ Miền Trung (Huế & Đà Nẵng - Da diết, sâu lắng)</option>
+                    <option value="south">🌴 Miền Nam (Sài Gòn - Ngọt ngào, phóng khoáng)</option>
+                  </select>
                 </div>
               </div>
 
-              {/* Chọn Ngôn Ngữ Vùng Miền */}
+              {/* Chọn Cảm Xúc Bài Viết */}
               <div style={{ minWidth: 0, maxWidth: '100%' }}>
                 <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                  📍 Vùng miền đặc trưng:
+                  🎭 Tâm trạng ngữ điệu:
                 </label>
                 <select
-                  name="voiceRegion"
+                  name="audioMood"
                   className="modal-theme-select"
-                  value={formData.voiceRegion || 'north'}
+                  value={formData.audioMood || 'auto'}
                   onChange={handleChange}
                 >
-                  <option value="north">🏛️ Miền Bắc (Hà Nội - Chuẩn thanh lịch, đĩnh đạc)</option>
-                  <option value="central">🏖️ Miền Trung (Huế & Đà Nẵng - Da diết, sâu lắng)</option>
-                  <option value="south">🌴 Miền Nam (Sài Gòn - Ngọt ngào, phóng khoáng)</option>
+                  <option value="auto">✨ Tự động theo tâm trạng (Thấu hiểu cảm xúc câu chuyện)</option>
+                  <option value="melancholic">🌧️ Trầm buồn, sâu lắng & vỗ về (Tâm sự đêm muộn, burnout, áp lực)</option>
+                  <option value="uplifting">☀️ Vui tươi, tích cực & hứng khởi (Small wins, khởi sắc, truyền cảm hứng)</option>
+                  <option value="child">🎈 Hồn nhiên, trong trẻo (Giọng đọc trẻ em đáng yêu)</option>
+                  <option value="podcast">🎙️ Podcast truyền cảm (Chuẩn phát thanh viên Storyteller)</option>
+                  <option value="custom_voice">🎙️ Giọng đọc cá nhân chính chủ (Dùng giọng thu âm của bạn)</option>
                 </select>
               </div>
             </div>
-
-            {/* Chọn Cảm Xúc Bài Viết */}
-            <div style={{ minWidth: 0, maxWidth: '100%' }}>
-              <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                🎭 Tâm trạng ngữ điệu:
-              </label>
-              <select
-                name="audioMood"
-                className="modal-theme-select"
-                value={formData.audioMood || 'auto'}
-                onChange={handleChange}
-              >
-                <option value="auto">✨ Tự động theo tâm trạng (Thấu hiểu cảm xúc câu chuyện)</option>
-                <option value="melancholic">🌧️ Trầm buồn, sâu lắng & vỗ về (Tâm sự đêm muộn, burnout, áp lực)</option>
-                <option value="uplifting">☀️ Vui tươi, tích cực & hứng khởi (Small wins, khởi sắc, truyền cảm hứng)</option>
-                <option value="child">🎈 Hồn nhiên, trong trẻo (Giọng đọc trẻ em đáng yêu)</option>
-                <option value="podcast">🎙️ Podcast truyền cảm (Chuẩn phát thanh viên Storyteller)</option>
-                <option value="custom_voice">🎙️ Giọng đọc cá nhân chính chủ (Dùng giọng thu âm của bạn)</option>
-              </select>
-            </div>
-          </div>
+          )}
 
           {/* 🎵 Đính Kèm Nhạc Cá Nhân (Spotify / SoundCloud / YouTube / Zing MP3) */}
           <PersonalMusicFormInput

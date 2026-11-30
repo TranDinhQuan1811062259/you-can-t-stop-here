@@ -252,7 +252,7 @@ export const sendRegistrationOtp = async (toEmail, otpCode) => {
   };
 
   try {
-    console.log(`[MAILER] 🚀 Đang gửi mã OTP [${otpCode}] từ <${senderEmail}> đến: <${toEmail}> (cổng 465)...`);
+    console.log(`[MAILER] 🚀 Đang gửi mã OTP từ <${senderEmail}> đến: <${toEmail}> (cổng 465)...`);
     const transporter465 = getMailerTransporter(465);
     const info = await transporter465.sendMail(mailOptions);
     console.log(`[MAILER] ✅ ĐÃ GỬI THÀNH CÔNG VÀO GMAIL CỦA USER: ${toEmail} (MessageId: ${info.messageId})`);
@@ -334,7 +334,7 @@ export const sendOtpEmail = async (toEmail, otpCode, purpose = 'register') => {
   };
 
   try {
-    console.log(`[MAILER] 🚀 Đang gửi mã OTP [${otpCode}] từ <${senderEmail}> đến: <${toEmail}> (cổng 465)...`);
+    console.log(`[MAILER] 🚀 Đang gửi mã OTP từ <${senderEmail}> đến: <${toEmail}> (cổng 465)...`);
     const transporter465 = getMailerTransporter(465);
     const info = await transporter465.sendMail(mailOptions);
     console.log(`[MAILER] ✅ ĐÃ GỬI THÀNH CÔNG VÀO GMAIL: ${toEmail} (MessageId: ${info.messageId})`);
