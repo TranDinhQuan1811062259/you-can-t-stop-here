@@ -149,7 +149,7 @@ export const CommunityMoodWall = ({ onOpenWellness }) => {
             }}
           >
             <span>🌿</span>
-            <span>Trạm Xả Áp Lực & Thở 4-7-8 &rarr;</span>
+            <span>Định Tâm SOS &amp; Thở 4-7-8 &rarr;</span>
           </button>
         )}
       </div>

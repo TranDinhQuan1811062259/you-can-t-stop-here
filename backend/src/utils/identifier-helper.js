@@ -160,6 +160,7 @@ export const sanitizeUserForResponse = (userDoc, overrides = {}) => {
       presetId: 'lofi_night',
       url: 'https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3?filename=lofi-study-112191.mp3',
     },
+    sosCalmingMusicUrl: typeof u.sosCalmingMusicUrl === 'string' ? u.sosCalmingMusicUrl.trim() : '',
     socialLinks: u.socialLinks || {},
     authProvider: u.authProvider || 'local',
     googleId: u.googleId || '',
@@ -242,4 +243,52 @@ export const sanitizeSafeUrl = (
   }
 
   return { valid: false, value: '' };
+};
+
+const ALLOWED_YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+  'www.youtu.be',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+]);
+
+const YOUTUBE_VIDEO_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+
+/**
+ * Strictly extracts a valid 11-char YouTube videoId only from trusted YouTube URLs.
+ */
+export const extractStrictYouTubeId = (rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F<>"'`\s]/.test(trimmed)) return null;
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_) {
+    return null;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_YOUTUBE_HOSTS.has(host)) return null;
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  let candidateId = '';
+  if (host === 'youtu.be' || host === 'www.youtu.be') {
+    candidateId = segments[0] || '';
+  } else {
+    const queryId = parsed.searchParams.get('v');
+    if (queryId) {
+      candidateId = queryId;
+    } else if (segments.length >= 2 && ['embed', 'shorts', 'live', 'v'].includes(segments[0].toLowerCase())) {
+      candidateId = segments[1] || '';
+    }
+  }
+
+  return YOUTUBE_VIDEO_ID_REGEX.test(candidateId) ? candidateId : null;
 };

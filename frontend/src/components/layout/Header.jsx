@@ -26,7 +26,6 @@ const EditProfileModal = lazy(() => import('../auth/EditProfileModal').then((m) 
 const AdminModerationModal = lazy(() => import('../admin/AdminModerationModal').then((m) => ({ default: m.AdminModerationModal || m.default })));
 const FestiveEventManagerModal = lazy(() => import('../admin/FestiveEventManagerModal').then((m) => ({ default: m.FestiveEventManagerModal || m.default })));
 const FestiveShowcaseModal = lazy(() => import('../common/FestiveShowcaseModal').then((m) => ({ default: m.FestiveShowcaseModal || m.default })));
-const StressReliefModal = lazy(() => import('../wellness/StressReliefModal').then((m) => ({ default: m.StressReliefModal || m.default })));
 const TimeCapsuleModal = lazy(() => import('../wellness/TimeCapsuleModal').then((m) => ({ default: m.TimeCapsuleModal || m.default })));
 const LateNightRadioModal = lazy(() => import('../wellness/LateNightRadioModal').then((m) => ({ default: m.LateNightRadioModal || m.default })));
 const GratitudeJarModal = lazy(() => import('../wellness/GratitudeJarModal').then((m) => ({ default: m.GratitudeJarModal || m.default })));
@@ -115,7 +114,6 @@ export const Header = () => {
   const [isEventManagerOpen, setIsEventManagerOpen] = useState(false);
   const [isShowcaseModalOpen, setIsShowcaseModalOpen] = useState(false);
   const [activeFestiveEvent, setActiveFestiveEvent] = useState(null);
-  const [isWellnessOpen, setIsWellnessOpen] = useState(false);
   const [isTimeCapsuleOpen, setIsTimeCapsuleOpen] = useState(false);
   const [isRadioOpen, setIsRadioOpen] = useState(false);
   const [hasLoadedRadio, setHasLoadedRadio] = useState(false);
@@ -409,9 +407,6 @@ export const Header = () => {
       if (e?.detail) setActiveFestiveEvent(e.detail);
       setIsShowcaseModalOpen(true);
     };
-    const handleOpenWellness = () => {
-      setIsWellnessOpen(true);
-    };
     const handleOpenTimeCapsule = () => {
       setIsTimeCapsuleOpen(true);
     };
@@ -436,7 +431,6 @@ export const Header = () => {
 
     window.addEventListener('freedom_open_moderation', handleOpenMod);
     window.addEventListener('freedom_open_festive_showcase', handleOpenShowcase);
-    window.addEventListener('freedom_open_wellness', handleOpenWellness);
     window.addEventListener('freedom_open_time_capsule', handleOpenTimeCapsule);
     window.addEventListener('freedom_open_radio', handleOpenRadio);
     window.addEventListener('freedom_open_gratitude_jar', handleOpenGratitudeJar);
@@ -452,7 +446,6 @@ export const Header = () => {
       window.removeEventListener('freedom_festive_event_changed', fetchFestiveEvent);
       window.removeEventListener('freedom_open_moderation', handleOpenMod);
       window.removeEventListener('freedom_open_festive_showcase', handleOpenShowcase);
-      window.removeEventListener('freedom_open_wellness', handleOpenWellness);
       window.removeEventListener('freedom_open_time_capsule', handleOpenTimeCapsule);
       window.removeEventListener('freedom_open_radio', handleOpenRadio);
       window.removeEventListener('freedom_open_gratitude_jar', handleOpenGratitudeJar);
@@ -1808,9 +1801,9 @@ export const Header = () => {
                 <span className="item-label">Góc Nhạc</span>
               </NavLink>
 
-              {/* Cụm Trạm Chữa Lành: Split-button liền khối (Link /wellness + Nút mở nhanh 17 công cụ) */}
+              {/* Cụm Trạm Chữa Lành: Split-button liền khối (Link /wellness + Nút mở nhanh 16 công cụ) */}
               <div className="header-wellness-dropdown-wrapper header-wellness-split-group" ref={wellnessDropdownRef}>
-                <div className={`wellness-split-shell ${isWellnessDropdownOpen || isWellnessOpen || isTimeCapsuleOpen || isRadioOpen || isGratitudeJarOpen || isStickyWallOpen || isEmergencyCalmOpen || isCozyCafeOpen || isMoodPixelOpen || isRantAndBurnOpen || isDriftBottleOpen || isMoodRadarOpen || isWhisperWallOpen || isMentalFirstAidOpen || isTeaLoungeOpen || isDeclutterOpen || isMoodWeatherOpen || isFocusCocoonOpen ? 'is-active' : ''}`}>
+                <div className={`wellness-split-shell ${isWellnessDropdownOpen || isTimeCapsuleOpen || isRadioOpen || isGratitudeJarOpen || isStickyWallOpen || isEmergencyCalmOpen || isCozyCafeOpen || isMoodPixelOpen || isRantAndBurnOpen || isDriftBottleOpen || isMoodRadarOpen || isWhisperWallOpen || isMentalFirstAidOpen || isTeaLoungeOpen || isDeclutterOpen || isMoodWeatherOpen || isFocusCocoonOpen ? 'is-active' : ''}`}>
                   <NavLink
                     to="/wellness"
                     state={{ transitionDirection: 'next', targetSlug: '__wellness__' }}
@@ -1834,11 +1827,11 @@ export const Header = () => {
                       playClickSound();
                       setIsWellnessDropdownOpen((prev) => !prev);
                     }}
-                    title="Mở nhanh danh sách 17 công cụ chữa lành"
-                    aria-label="Mở nhanh danh sách 17 công cụ chữa lành"
+                    title="Mở nhanh danh sách 16 công cụ chữa lành"
+                    aria-label="Mở nhanh danh sách 16 công cụ chữa lành"
                     aria-expanded={isWellnessDropdownOpen}
                   >
-                    <span className="wellness-hub-badge">17</span>
+                    <span className="wellness-hub-badge">16</span>
                     <i
                       className={`fa-solid fa-chevron-${isWellnessDropdownOpen ? 'up' : 'down'}`}
                       style={{ fontSize: '0.68rem', opacity: 0.85 }}
@@ -1883,19 +1876,6 @@ export const Header = () => {
                       border: '1.5px solid rgba(16, 185, 129, 0.45)',
                     },
                     action: () => setIsMoodRadarOpen(true),
-                  },
-                  {
-                    id: 'stress',
-                    category: 'vent',
-                    title: 'Xả Áp Lực & Đập Đĩa',
-                    desc: 'Phòng đập phá ảo, máy xé giấy & nhịp thở 4-7-8',
-                    icon: '💥',
-                    iconBg: 'rgba(239, 68, 68, 0.15)',
-                    iconColor: '#ef4444',
-                    tag: 'Giải tỏa',
-                    tagBg: 'rgba(239, 68, 68, 0.2)',
-                    tagColor: '#ef4444',
-                    action: () => setIsWellnessOpen(true),
                   },
                   {
                     id: 'emergency',
@@ -2289,16 +2269,6 @@ export const Header = () => {
             isOpen={isEventManagerOpen}
             onClose={() => setIsEventManagerOpen(false)}
             onEventUpdated={fetchFestiveEvent}
-          />
-        </Suspense>
-      )}
-
-      {/* Trạm Xả Stress & Máy Xé Giấy Deadline & Bài Tập Thở 4-7-8 */}
-      {isWellnessOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <StressReliefModal
-            isOpen={isWellnessOpen}
-            onClose={() => setIsWellnessOpen(false)}
           />
         </Suspense>
       )}

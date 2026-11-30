@@ -1,6 +1,11 @@
 import { uploadToCloudinary, isCloudinaryConfigured } from '../config/cloudinary.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
 import { parseDocument } from '../utils/documentParser.js';
+import {
+  normalizeMimeType,
+  isAllowedMediaMime,
+  hasBlockedMediaExtension,
+} from '../utils/media-mime.js';
 
 /**
  * Tải ảnh hoặc video ngắn 100% lên Cloudinary (resource_type: 'auto'), tuyệt đối không fallback lưu ổ cứng cục bộ /uploads/...
@@ -20,41 +25,52 @@ export const uploadImage = async (req, res) => {
 
     // 1. Nhận file từ FormData (Multer memoryStorage)
     if (req.file) {
-      const mime = String(req.file.mimetype || '').toLowerCase();
-      const isSafeImage = mime.startsWith('image/') && !mime.includes('svg');
-      const isSafeVideo = mime.startsWith('video/');
-      if (mime && !isSafeImage && !isSafeVideo) {
+      if (hasBlockedMediaExtension(req.file.originalname)) {
         return sendError(res, {
-          message: 'Chỉ hỗ trợ tải lên tệp ảnh (JPG, PNG, WEBP, GIF) hoặc video (MP4, WebM, MOV).',
+          message: 'Không hỗ trợ tải lên tệp SVG, HTML hoặc thực thi vì lý do an toàn.',
           status: 400,
         });
       }
+
+      const baseMime = normalizeMimeType(req.file.mimetype);
+      if (!isAllowedMediaMime(baseMime, 'both')) {
+        return sendError(res, {
+          message: 'Chỉ hỗ trợ tải lên tệp ảnh (JPG, PNG, WEBP, GIF) hoặc video (MP4, WebM, MOV, MKV).',
+          status: 400,
+        });
+      }
+
       fileBuffer = req.file.buffer;
-      if (isSafeVideo) {
+      if (isAllowedMediaMime(baseMime, 'video')) {
         detectedType = 'video';
       }
     } else if (req.body?.image || req.body?.media) {
       // 2. Nhận file từ Base64 trong JSON body (fallback payload dạng chuỗi)
       const rawPayload = String(req.body.media || req.body.image || '').trim();
-      const videoMatch = rawPayload.match(/^data:(video\/[\w.+-]+)(?:;[^;,]+)*;base64,/i);
-      const imageMatch = rawPayload.match(/^data:(image\/[\w.+-]+)(?:;[^;,]+)*;base64,/i);
-      if (rawPayload.startsWith('data:') && !videoMatch && !imageMatch) {
+      const dataHeaderMatch = rawPayload.match(/^data:([^,]+),/i);
+      if (rawPayload.startsWith('data:') && (!dataHeaderMatch || !/;base64$/i.test(dataHeaderMatch[1]))) {
         return sendError(res, {
           message: 'Định dạng Base64 media không được hỗ trợ.',
           status: 400,
         });
       }
-      if (imageMatch && imageMatch[1].toLowerCase().includes('svg')) {
-        return sendError(res, {
-          message: 'Không hỗ trợ tải lên ảnh SVG vì lý do an toàn.',
-          status: 400,
-        });
+
+      if (dataHeaderMatch) {
+        const mimeHeader = dataHeaderMatch[1].replace(/;base64$/i, '');
+        const baseMime = normalizeMimeType(mimeHeader);
+        if (!isAllowedMediaMime(baseMime, 'both')) {
+          return sendError(res, {
+            message: 'Định dạng Base64 media không nằm trong danh sách cho phép (JPG, PNG, WEBP, GIF, MP4, WebM, MOV, MKV).',
+            status: 400,
+          });
+        }
+        if (isAllowedMediaMime(baseMime, 'video')) {
+          detectedType = 'video';
+        }
       }
-      const base64Data = rawPayload.replace(/^data:(image|video)\/[\w.+-]+(?:;[^;,]+)*;base64,/i, '');
+
+      const base64Data = rawPayload.replace(/^data:[^,]+,/i, '');
       fileBuffer = Buffer.from(base64Data, 'base64');
-      if (videoMatch) {
-        detectedType = 'video';
-      }
     }
 
     if (!fileBuffer || fileBuffer.length === 0) {

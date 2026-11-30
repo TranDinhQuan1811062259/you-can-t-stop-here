@@ -119,7 +119,7 @@ export function WellnessPage() {
             <button
               type="button"
               className="wellness-hero-btn wellness-hero-btn--primary"
-              onClick={() => dispatchWellnessEvent('freedom_open_wellness')}
+              onClick={() => dispatchWellnessEvent('freedom_open_sos_calm')}
             >
               <i className="fa-solid fa-wind" aria-hidden="true"></i>
               <span>Mở Phòng Thở &amp; Thư Giãn</span>
@@ -134,7 +134,7 @@ export function WellnessPage() {
         <section className="wellness-page-section" aria-label="Bức tường tâm trạng cộng đồng">
           <SectionErrorBoundary name="Community Mood Wall">
             <CommunityMoodWall
-              onOpenWellness={() => dispatchWellnessEvent('freedom_open_wellness')}
+              onOpenWellness={() => dispatchWellnessEvent('freedom_open_sos_calm')}
             />
           </SectionErrorBoundary>
         </section>

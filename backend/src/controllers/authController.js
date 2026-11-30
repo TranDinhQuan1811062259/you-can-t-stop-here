@@ -36,6 +36,7 @@ import {
   verifyOtpHash,
   sanitizeUserForResponse,
   sanitizeSafeUrl,
+  extractStrictYouTubeId,
   generateTemporaryPassword,
   hashVerifyToken,
 } from '../utils/identifier-helper.js';
@@ -1568,6 +1569,7 @@ export const updateProfile = async (req, res) => {
       socialLinks,
       customLayout,
       profileMusic,
+      sosCalmingMusicUrl,
       currentPassword,
       newPassword,
     } = req.body;
@@ -1764,6 +1766,26 @@ export const updateProfile = async (req, res) => {
           ? profileMusic.audioProfile
           : user.profileMusic?.audioProfile || 'balanced',
       };
+    }
+
+    if (sosCalmingMusicUrl !== undefined) {
+      const rawSosUrl = String(sosCalmingMusicUrl || '').trim();
+      if (!rawSosUrl) {
+        user.sosCalmingMusicUrl = '';
+      } else {
+        const safeCheck = sanitizeSafeUrl(rawSosUrl, {
+          allowRelative: false,
+          allowDataImage: false,
+        });
+        const ytId = extractStrictYouTubeId(rawSosUrl);
+        if (!safeCheck.valid || !ytId) {
+          return sendError(res, {
+            message: 'Link YouTube Nhạc Dịu Tâm (SOS) không hợp lệ hoặc chứa giao thức không an toàn.',
+            status: 400,
+          });
+        }
+        user.sosCalmingMusicUrl = `https://www.youtube.com/watch?v=${ytId}`;
+      }
     }
 
     let passwordUpdated = false;

@@ -1,5 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { playClickSound, playSingingBowlSound, playWarmthSound } from '../../utils/soundEffects';
+import { useAuth } from '../../context/AuthContext';
+import { useMusic, pauseSystemMusic } from '../../context/MusicContext';
+import { authService } from '../../services/authService';
+import { extractStrictYouTubeId, buildYouTubeNocookieEmbedUrl } from '../../utils/youtube-url';
+import { SOS_SOUND_PRESETS, SosCalmingAudioEngine } from '../../utils/sos-calming-audio';
+
+const ALLOWED_LOCAL_AUDIO_MIMES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/wave',
+  'audio/x-wav',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/aac',
+  'audio/ogg',
+]);
+
+const ALLOWED_LOCAL_AUDIO_EXT_REGEX = /\.(mp3|wav|m4a|ogg)$/i;
 
 const GROUNDING_STEPS = [
   {
@@ -35,19 +55,260 @@ const GROUNDING_STEPS = [
 ];
 
 export const EmergencyCalmModal = ({ isOpen, onClose }) => {
+  const { user, isAuthenticated, updateUserProfile } = useAuth();
+  const music = useMusic();
+
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
   const [checkedItems, setCheckedItems] = useState({});
   const [isCompleted, setIsCompleted] = useState(false);
 
-  // Kích hoạt chuông chánh niệm khi mở modal
+  // Nhạc Dịu Tâm (SOS) — KHÔNG autoplay khi mở modal
+  const [musicTab, setMusicTab] = useState('ambient'); // 'ambient' | 'custom'
+  const [activePreset, setActivePreset] = useState('');
+  const [volume, setVolume] = useState(0.55);
+  const [youtubeInput, setYoutubeInput] = useState('');
+  const [activeYoutubeId, setActiveYoutubeId] = useState('');
+  const [showYoutubeIframe, setShowYoutubeIframe] = useState(false);
+  const [savingYoutubeUrl, setSavingYoutubeUrl] = useState(false);
+  const [localAudioUrl, setLocalAudioUrl] = useState('');
+  const [localAudioName, setLocalAudioName] = useState('');
+  const [audioError, setAudioError] = useState('');
+  const [audioNotice, setAudioNotice] = useState('');
+
+  const calmingEngineRef = useRef(null);
+  const localAudioRef = useRef(null);
+  const localAudioUrlRef = useRef('');
+  const localFileInputRef = useRef(null);
+
+  const revokeLocalAudioUrl = useCallback(() => {
+    if (localAudioRef.current) {
+      try {
+        localAudioRef.current.pause();
+        localAudioRef.current.removeAttribute('src');
+        localAudioRef.current.load();
+      } catch (_) {}
+    }
+    if (localAudioUrlRef.current && localAudioUrlRef.current.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(localAudioUrlRef.current);
+      } catch (_) {}
+    }
+    localAudioUrlRef.current = '';
+    setLocalAudioUrl('');
+    setLocalAudioName('');
+  }, []);
+
+  const stopAllSosAudio = useCallback(() => {
+    if (calmingEngineRef.current) {
+      calmingEngineRef.current.dispose();
+      calmingEngineRef.current = null;
+    }
+    setActivePreset('');
+    revokeLocalAudioUrl();
+    setShowYoutubeIframe(false);
+  }, [revokeLocalAudioUrl]);
+
+  const pauseBackgroundMusic = useCallback(() => {
+    try {
+      pauseSystemMusic();
+      music?.pause?.();
+    } catch (_) {}
+  }, [music]);
+
+  const handleClose = useCallback(() => {
+    stopAllSosAudio();
+    if (onClose) onClose();
+  }, [onClose, stopAllSosAudio]);
+
+  // Kích hoạt chuông chánh niệm khi mở modal (KHÔNG autoplay nhạc dịu tâm); dọn dẹp tài nguyên khi đóng
   useEffect(() => {
     if (isOpen) {
       playSingingBowlSound();
       setCurrentStepIdx(0);
       setCheckedItems({});
       setIsCompleted(false);
+      setAudioError('');
+      setAudioNotice('');
+      setShowYoutubeIframe(false);
+
+      const savedUrl = typeof user?.sosCalmingMusicUrl === 'string' ? user.sosCalmingMusicUrl.trim() : '';
+      const savedYtId = extractStrictYouTubeId(savedUrl);
+      setYoutubeInput(savedYtId ? savedUrl : '');
+      setActiveYoutubeId(savedYtId || '');
+    } else {
+      stopAllSosAudio();
     }
-  }, [isOpen]);
+  }, [isOpen, user?.sosCalmingMusicUrl, stopAllSosAudio]);
+
+  // Dọn dẹp triệt để Web Audio Context và ObjectURL khi component unmount
+  useEffect(() => {
+    return () => {
+      if (calmingEngineRef.current) {
+        calmingEngineRef.current.dispose();
+        calmingEngineRef.current = null;
+      }
+      if (localAudioUrlRef.current && localAudioUrlRef.current.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(localAudioUrlRef.current);
+        } catch (_) {}
+        localAudioUrlRef.current = '';
+      }
+    };
+  }, []);
+
+  const handleTogglePreset = async (presetId) => {
+    playClickSound();
+    setAudioError('');
+    setAudioNotice('');
+
+    if (activePreset === presetId) {
+      if (calmingEngineRef.current) {
+        calmingEngineRef.current.stop();
+      }
+      setActivePreset('');
+      return;
+    }
+
+    // Dừng mọi nguồn âm thanh xung đột & nhạc nền hệ thống trước khi phát
+    revokeLocalAudioUrl();
+    setShowYoutubeIframe(false);
+    pauseBackgroundMusic();
+
+    try {
+      if (!calmingEngineRef.current) {
+        calmingEngineRef.current = new SosCalmingAudioEngine();
+      }
+      await calmingEngineRef.current.play(presetId, volume);
+      setActivePreset(presetId);
+    } catch (err) {
+      console.warn('[EmergencyCalmModal] Audio play failed:', err);
+      setActivePreset('');
+      setAudioError('Trình duyệt đang tạm chặn phát âm thanh — vui lòng chạm lại nút vừa chọn để nghe.');
+    }
+  };
+
+  const handleVolumeChange = (e) => {
+    const nextVol = Math.max(0, Math.min(1, Number(e.target.value)));
+    setVolume(nextVol);
+    if (calmingEngineRef.current) {
+      calmingEngineRef.current.setVolume(nextVol);
+    }
+    if (localAudioRef.current) {
+      localAudioRef.current.volume = nextVol;
+    }
+  };
+
+  const handleApplyYoutube = async (e) => {
+    e.preventDefault();
+    playClickSound();
+    setAudioError('');
+    setAudioNotice('');
+
+    const trimmed = youtubeInput.trim();
+    if (!trimmed) {
+      setAudioError('Vui lòng dán đường dẫn YouTube hợp lệ (youtube.com, youtu.be hoặc Shorts).');
+      return;
+    }
+
+    const ytId = extractStrictYouTubeId(trimmed);
+    if (!ytId) {
+      setAudioError(
+        'Link YouTube không hợp lệ hoặc không an toàn. Chỉ hỗ trợ youtube.com/watch?v=..., youtu.be/... và youtube.com/shorts/...'
+      );
+      return;
+    }
+
+    if (calmingEngineRef.current) {
+      calmingEngineRef.current.stop();
+    }
+    setActivePreset('');
+    revokeLocalAudioUrl();
+    pauseBackgroundMusic();
+
+    const canonicalUrl = `https://www.youtube.com/watch?v=${ytId}`;
+    setYoutubeInput(canonicalUrl);
+    setActiveYoutubeId(ytId);
+    setShowYoutubeIframe(true);
+
+    if (isAuthenticated) {
+      setSavingYoutubeUrl(true);
+      try {
+        const res = await authService.updateProfile({ sosCalmingMusicUrl: canonicalUrl });
+        if (res?.data) {
+          updateUserProfile(res.data);
+        }
+        setAudioNotice('✓ Đã mở trình phát YouTube và lưu link vào tài khoản của bạn.');
+      } catch (err) {
+        setAudioNotice(
+          err?.response?.data?.message ||
+            'Đã mở trình phát YouTube cho phiên này (chưa thể lưu vào máy chủ lúc này).'
+        );
+      } finally {
+        setSavingYoutubeUrl(false);
+      }
+    } else {
+      setAudioNotice('Đang dùng tạm trong phiên SOS hiện tại (đăng nhập để lưu vào tài khoản).');
+    }
+  };
+
+  const handleClearYoutube = async () => {
+    playClickSound();
+    setAudioError('');
+    setAudioNotice('');
+    setShowYoutubeIframe(false);
+    setActiveYoutubeId('');
+    setYoutubeInput('');
+
+    if (isAuthenticated && user?.sosCalmingMusicUrl) {
+      setSavingYoutubeUrl(true);
+      try {
+        const res = await authService.updateProfile({ sosCalmingMusicUrl: '' });
+        if (res?.data) {
+          updateUserProfile(res.data);
+        }
+      } catch (_) {} finally {
+        setSavingYoutubeUrl(false);
+      }
+    }
+  };
+
+  const handlePickLocalAudio = async (e) => {
+    const file = e.target.files?.[0];
+    if (e.target) {
+      e.target.value = '';
+    }
+    if (!file) return;
+
+    setAudioError('');
+    setAudioNotice('');
+
+    const baseMime = String(file.type || '').split(';')[0].trim().toLowerCase();
+    const isMimeAllowed = baseMime ? ALLOWED_LOCAL_AUDIO_MIMES.has(baseMime) : false;
+    const isExtAllowed = ALLOWED_LOCAL_AUDIO_EXT_REGEX.test(String(file.name || '').trim());
+
+    if (!isMimeAllowed && !isExtAllowed) {
+      setAudioError('Chỉ hỗ trợ file nhạc .mp3, .wav, .m4a hoặc .ogg từ máy của bạn.');
+      return;
+    }
+
+    if (calmingEngineRef.current) {
+      calmingEngineRef.current.stop();
+    }
+    setActivePreset('');
+    setShowYoutubeIframe(false);
+    revokeLocalAudioUrl();
+    pauseBackgroundMusic();
+
+    try {
+      const nextUrl = URL.createObjectURL(file);
+      localAudioUrlRef.current = nextUrl;
+      setLocalAudioUrl(nextUrl);
+      setLocalAudioName(file.name || 'Tệp âm thanh của bạn');
+      setAudioNotice('✓ Đã nạp tệp nhạc từ máy — bấm Play để nghe với âm lượng dịu nhẹ.');
+    } catch (err) {
+      setAudioError('Không thể đọc tệp nhạc từ thiết bị: ' + (err?.message || 'lỗi không xác định'));
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -77,10 +338,14 @@ export const EmergencyCalmModal = ({ isOpen, onClose }) => {
     }
   };
 
+  const activeYoutubeEmbedUrl = activeYoutubeId
+    ? buildYouTubeNocookieEmbedUrl(activeYoutubeId)
+    : '';
+
   return (
     <div
       className="modal-backdrop emergency-calm-backdrop"
-      onClick={onClose}
+      onClick={handleClose}
       style={{
         zIndex: 100000,
         position: 'fixed',
@@ -118,7 +383,8 @@ export const EmergencyCalmModal = ({ isOpen, onClose }) => {
         {/* Nút thoát */}
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
+          aria-label="Đóng Trạm Cứu Trợ Định Tâm"
           style={{
             position: 'absolute',
             top: '16px',
@@ -332,7 +598,7 @@ export const EmergencyCalmModal = ({ isOpen, onClose }) => {
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               style={{
                 padding: '12px 28px',
                 borderRadius: '12px',
@@ -349,6 +615,226 @@ export const EmergencyCalmModal = ({ isOpen, onClose }) => {
             </button>
           </div>
         )}
+
+        {/* Trình phát Nhạc Dịu Tâm (SOS) — KHÔNG tự động phát khi mở modal */}
+        <section className="sos-calming-music-panel" aria-label="Nhạc Dịu Tâm SOS">
+          <div className="sos-calming-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '1.1rem' }}>🎵</span>
+              <div>
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#5eead4' }}>
+                  Nhạc Dịu Tâm (SOS)
+                </div>
+                <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                  Chạm chọn âm thanh êm dịu hoặc tự chèn YouTube / tệp nhạc từ máy
+                </div>
+              </div>
+            </div>
+
+            <div className="sos-calming-mode-tabs">
+              <button
+                type="button"
+                className={`sos-calming-tab-btn ${musicTab === 'ambient' ? 'is-active' : ''}`}
+                onClick={() => {
+                  playClickSound();
+                  setMusicTab('ambient');
+                }}
+              >
+                🌿 Âm thanh dịu êm
+              </button>
+              <button
+                type="button"
+                className={`sos-calming-tab-btn ${musicTab === 'custom' ? 'is-active' : ''}`}
+                onClick={() => {
+                  playClickSound();
+                  setMusicTab('custom');
+                }}
+              >
+                🔗 Nhạc riêng (YT / Máy)
+              </button>
+            </div>
+          </div>
+
+          {musicTab === 'ambient' ? (
+            <>
+              <div className="sos-calming-presets-grid">
+                {SOS_SOUND_PRESETS.map((preset) => {
+                  const isPlaying = activePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`sos-calming-preset-btn ${isPlaying ? 'is-playing' : ''}`}
+                      onClick={() => handleTogglePreset(preset.id)}
+                      title={preset.hint}
+                    >
+                      <span style={{ fontSize: '1.15rem' }}>{preset.icon}</span>
+                      <span>{isPlaying ? `⏸ Đang phát ${preset.label}` : preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="sos-calming-volume-row">
+                <label htmlFor="sos-volume-range" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  🔊 Âm lượng: {Math.round(volume * 100)}%
+                </label>
+                <input
+                  id="sos-volume-range"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={volume}
+                  onChange={handleVolumeChange}
+                  aria-label="Điều chỉnh âm lượng Nhạc Dịu Tâm"
+                />
+                {activePreset && (
+                  <button
+                    type="button"
+                    className="sos-calming-action-btn"
+                    onClick={() => handleTogglePreset(activePreset)}
+                  >
+                    ⏹ Tắt
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <div>
+              <form noValidate onSubmit={handleApplyYoutube} className="sos-calming-yt-row">
+                <input
+                  type="url"
+                  className="sos-calming-yt-input"
+                  value={youtubeInput}
+                  onChange={(e) => {
+                    setYoutubeInput(e.target.value);
+                    if (audioError) setAudioError('');
+                  }}
+                  placeholder="Dán link YouTube (youtube.com/watch?v=... hoặc youtu.be/...)"
+                  aria-label="Link YouTube Nhạc Dịu Tâm"
+                  disabled={savingYoutubeUrl}
+                />
+                <button
+                  type="submit"
+                  className="sos-calming-action-btn"
+                  disabled={savingYoutubeUrl}
+                >
+                  {savingYoutubeUrl ? 'Đang lưu...' : '▶ Áp dụng'}
+                </button>
+                {activeYoutubeId && (
+                  <button
+                    type="button"
+                    className="sos-calming-action-btn"
+                    onClick={handleClearYoutube}
+                    disabled={savingYoutubeUrl}
+                    style={{ borderColor: 'rgba(248, 113, 113, 0.5)', background: 'rgba(127, 29, 29, 0.35)' }}
+                    title="Xóa liên kết YouTube SOS"
+                  >
+                    ✕ Xóa
+                  </button>
+                )}
+              </form>
+
+              {activeYoutubeEmbedUrl && !showYoutubeIframe && (
+                <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                  <span style={{ fontSize: '0.78rem', color: '#99f6e4' }}>
+                    ✨ Có sẵn bài YouTube SOS bạn đã lưu ({activeYoutubeId})
+                  </span>
+                  <button
+                    type="button"
+                    className="sos-calming-action-btn"
+                    onClick={() => {
+                      playClickSound();
+                      if (calmingEngineRef.current) calmingEngineRef.current.stop();
+                      setActivePreset('');
+                      revokeLocalAudioUrl();
+                      pauseBackgroundMusic();
+                      setShowYoutubeIframe(true);
+                    }}
+                  >
+                    ▶ Mở trình phát YouTube
+                  </button>
+                </div>
+              )}
+
+              {activeYoutubeEmbedUrl && showYoutubeIframe && (
+                <div style={{ marginTop: '10px', borderRadius: '10px', overflow: 'hidden', background: '#000' }}>
+                  <iframe
+                    src={activeYoutubeEmbedUrl}
+                    title="Trình phát YouTube Nhạc Dịu Tâm SOS"
+                    style={{ width: '100%', height: '165px', border: 'none', display: 'block' }}
+                    allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              )}
+
+              <div className="sos-calming-file-row">
+                <button
+                  type="button"
+                  className="sos-calming-action-btn"
+                  onClick={() => localFileInputRef.current?.click()}
+                >
+                  📂 Chọn file nhạc từ máy (.mp3, .wav, .m4a, .ogg)
+                </button>
+                <input
+                  ref={localFileInputRef}
+                  type="file"
+                  accept=".mp3,.wav,.m4a,.ogg,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/ogg"
+                  style={{ display: 'none' }}
+                  onChange={handlePickLocalAudio}
+                />
+                {localAudioUrl && (
+                  <button
+                    type="button"
+                    className="sos-calming-tab-btn"
+                    onClick={() => {
+                      playClickSound();
+                      revokeLocalAudioUrl();
+                      setAudioNotice('');
+                    }}
+                  >
+                    ✕ Gỡ tệp
+                  </button>
+                )}
+              </div>
+
+              {localAudioUrl && (
+                <div style={{ marginTop: '8px' }}>
+                  <div style={{ fontSize: '0.76rem', color: '#a7f3d0', marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    🎧 {localAudioName}
+                  </div>
+                  <audio
+                    ref={localAudioRef}
+                    src={localAudioUrl}
+                    controls
+                    playsInline
+                    onLoadedMetadata={(e) => {
+                      e.currentTarget.volume = volume;
+                    }}
+                    onPlay={(e) => {
+                      e.currentTarget.volume = volume;
+                      if (calmingEngineRef.current) calmingEngineRef.current.stop();
+                      setActivePreset('');
+                      setShowYoutubeIframe(false);
+                      pauseBackgroundMusic();
+                    }}
+                    onError={() => {
+                      revokeLocalAudioUrl();
+                      setAudioNotice('');
+                      setAudioError('Không thể phát tệp âm thanh này. Vui lòng thử tệp .mp3, .wav, .m4a hoặc .ogg khác.');
+                    }}
+                    style={{ width: '100%', height: '38px' }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {audioError && <div className="sos-calming-error">{audioError}</div>}
+          {!audioError && audioNotice && <div className="sos-calming-note">{audioNotice}</div>}
+        </section>
       </div>
     </div>
   );

@@ -19,6 +19,13 @@ import {
   sanitizeSafePreviewMediaUrl,
   isVideoMediaUrl,
 } from '../../utils/safe-url';
+import {
+  IMAGE_INPUT_ACCEPT,
+  VIDEO_INPUT_ACCEPT,
+  BOTH_MEDIA_INPUT_ACCEPT,
+  resolveValidatedMediaFile,
+  getCleanVideoMimeAndExt,
+} from '../../utils/media-mime';
 
 export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
   const location = useLocation();
@@ -245,18 +252,43 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
   const uploadFileAndSetMedia = async (rawFile, explicitType = '') => {
     if (!rawFile) return;
 
-    const detectedType =
-      explicitType || (rawFile.type?.startsWith('video/') ? 'video' : 'image');
+    const expectedMode =
+      postFormat === 'photo' ? 'photo' : postFormat === 'video' ? 'video' : 'both';
+    const mimeCheck = resolveValidatedMediaFile(rawFile, expectedMode);
+    if (!mimeCheck.valid) {
+      setErrorMsg(mimeCheck.reason);
+      return;
+    }
 
-    if (detectedType === 'video' && rawFile.size > 50 * 1024 * 1024) {
+    const detectedType = explicitType || mimeCheck.mediaType;
+    if (expectedMode === 'photo' && detectedType !== 'image') {
+      setErrorMsg('Bài viết Ảnh chỉ chấp nhận tệp ảnh (JPG, PNG, WEBP, GIF).');
+      return;
+    }
+    if (expectedMode === 'video' && detectedType !== 'video') {
+      setErrorMsg('Bài viết Video ngắn chỉ chấp nhận tệp video (.mp4, .webm, .mov).');
+      return;
+    }
+
+    let preparedRawFile = rawFile;
+    if (detectedType === 'video' && (String(rawFile.type || '').includes(';') || !(rawFile instanceof File))) {
+      const { mimeType: cleanMime, ext } = getCleanVideoMimeAndExt(mimeCheck.cleanMime || rawFile.type);
+      preparedRawFile = new File(
+        [rawFile],
+        rawFile instanceof File && rawFile.name ? rawFile.name : `webcam-video-${Date.now()}.${ext}`,
+        { type: cleanMime, lastModified: Date.now() }
+      );
+    }
+
+    if (detectedType === 'video' && preparedRawFile.size > 50 * 1024 * 1024) {
       setErrorMsg('Video vượt quá giới hạn 50MB. Vui lòng chọn video ngắn hoặc nhẹ hơn.');
       return;
     }
 
     revokePendingMedia();
-    const localObjectUrl = URL.createObjectURL(rawFile);
+    const localObjectUrl = URL.createObjectURL(preparedRawFile);
     pendingPreviewUrlRef.current = localObjectUrl;
-    setPendingMedia({ file: rawFile, previewUrl: localObjectUrl, mediaType: detectedType });
+    setPendingMedia({ file: preparedRawFile, previewUrl: localObjectUrl, mediaType: detectedType });
     setFormData((prev) => ({ ...prev, coverImage: localObjectUrl }));
     setErrorMsg('');
     setUploadingCover(true);
@@ -264,14 +296,14 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
     try {
       const targetFile =
         detectedType === 'image'
-          ? await compressImageFile(rawFile, {
+          ? await compressImageFile(preparedRawFile, {
               maxWidth: 1600,
               maxHeight: 1600,
               maxSizeBytes: 800 * 1024,
               initialQuality: 0.82,
               minQuality: 0.65,
             })
-          : rawFile;
+          : preparedRawFile;
 
       const result = await uploadService.uploadMedia(targetFile);
       const remoteUrl = result?.secure_url || result?.url;
@@ -299,7 +331,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
       e.target.value = '';
     }
     if (!rawFile) return;
-    await uploadFileAndSetMedia(rawFile, rawFile.type?.startsWith('video/') ? 'video' : 'image');
+    await uploadFileAndSetMedia(rawFile);
   };
 
   const handleVideoFileChange = async (e) => {
@@ -323,14 +355,28 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
     setIsCoverCameraOpen(false);
     if (!media) return;
 
+    if (postFormat === 'photo' && media.type === 'video') {
+      setErrorMsg('Bài viết Ảnh chỉ hỗ trợ chụp hoặc tải lên tệp ảnh.');
+      return;
+    }
+    if (postFormat === 'video' && media.type !== 'video') {
+      setErrorMsg('Bài viết Video ngắn chỉ hỗ trợ quay hoặc tải lên video.');
+      return;
+    }
+
     let file = media.file;
     if (!file && media.dataUrl) {
       try {
         const blob = await fetch(media.dataUrl).then((r) => r.blob());
         const isVid = media.type === 'video' || blob.type?.startsWith('video/');
-        file = new File([blob], `camera-media-${Date.now()}.${isVid ? 'webm' : 'jpg'}`, {
-          type: blob.type || (isVid ? 'video/webm' : 'image/jpeg'),
-        });
+        if (isVid) {
+          const { mimeType: cleanMime, ext } = getCleanVideoMimeAndExt(blob.type);
+          file = new File([blob], `webcam-video-${Date.now()}.${ext}`, { type: cleanMime });
+        } else {
+          file = new File([blob], `webcam-photo-${Date.now()}.jpg`, {
+            type: blob.type || 'image/jpeg',
+          });
+        }
       } catch (_) {}
     }
 
@@ -339,7 +385,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
       return;
     }
 
-    await uploadFileAndSetMedia(file, media.type || (file.type?.startsWith('video/') ? 'video' : 'image'));
+    await uploadFileAndSetMedia(file, media.type || '');
   };
 
   const handleSubmit = async (e) => {
@@ -828,7 +874,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
                     <input
                       ref={videoFileInputRef}
                       type="file"
-                      accept="video/mp4,video/webm,video/quicktime,video/*"
+                      accept={VIDEO_INPUT_ACCEPT}
                       style={{ display: 'none' }}
                       onChange={handleVideoFileChange}
                     />
@@ -855,7 +901,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
                       cursor: 'pointer',
                     }}
                   >
-                    📸 Chụp / Quay từ Webcam
+                    {postFormat === 'photo' ? '📸 Chụp Ảnh từ Webcam' : '📸 Chụp / Quay từ Webcam'}
                   </button>
                 )}
               </div>
@@ -881,12 +927,14 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
                   <input
                     ref={coverFileInputRef}
                     type="file"
-                    accept="image/*,.gif,video/*"
+                    accept={postFormat === 'photo' ? IMAGE_INPUT_ACCEPT : BOTH_MEDIA_INPUT_ACCEPT}
                     onChange={handleCoverImageChange}
                     disabled={uploadingCover || loading}
                     style={{ fontSize: '0.85rem', maxWidth: '100%', minWidth: 0, flex: '1 1 180px' }}
                   />
-                  <span className="modal-muted-text" style={{ fontSize: '0.8rem' }}>hoặc dán link ảnh/video:</span>
+                  <span className="modal-muted-text" style={{ fontSize: '0.8rem' }}>
+                    {postFormat === 'photo' ? 'hoặc dán link ảnh/GIF:' : 'hoặc dán link ảnh/video:'}
+                  </span>
                   <input
                     type="url"
                     name="coverImage"
@@ -1270,6 +1318,7 @@ export const EditPostModal = ({ isOpen, onClose, post, onPostUpdated }) => {
         <MediaCameraCaptureModal
           isOpen={isCoverCameraOpen}
           initialTab={cameraInitialTab}
+          allowedMode={postFormat === 'photo' ? 'photo' : postFormat === 'video' ? 'video' : 'both'}
           onClose={() => setIsCoverCameraOpen(false)}
           onMediaCaptured={handleCoverCameraCaptured}
         />

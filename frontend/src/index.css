@@ -1434,6 +1434,10 @@ body.theme-light .wellness-tab-pill.active,
   box-sizing: border-box;
 }
 
+.wellness-hub-grid > .wellness-hub-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .wellness-hub-card {
   display: flex;
   align-items: center;
@@ -4439,30 +4443,6 @@ body.theme-light .header-admin-portal-btn,
   }
 }
 
-.stress-relief-modal-box {
-  max-height: 88vh !important;
-  overflow-y: auto !important;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(13, 148, 136, 0.4) transparent;
-}
-
-.stress-relief-modal-box::-webkit-scrollbar {
-  width: 6px;
-}
-
-.stress-relief-modal-box::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.stress-relief-modal-box::-webkit-scrollbar-thumb {
-  background: rgba(13, 148, 136, 0.35);
-  border-radius: 999px;
-}
-
-.stress-relief-modal-box::-webkit-scrollbar-thumb:hover {
-  background: rgba(13, 148, 136, 0.6);
-}
-
 .modal-close-btn {
   position: absolute;
   top: 18px;
@@ -4746,6 +4726,11 @@ body.theme-light .auth-modal-box .auth-segmented-tab.active,
   color: #ffffff !important;
   border: 1.5px solid rgba(45, 212, 191, 0.45) !important;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.9), 0 0 40px rgba(13, 148, 136, 0.35) !important;
+  max-height: min(90vh, 860px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(45, 212, 191, 0.45) transparent;
 }
 
 .emergency-calm-box h3,
@@ -4755,6 +4740,183 @@ body.theme-light .auth-modal-box .auth-segmented-tab.active,
 
 .emergency-calm-box p {
   color: #e2e8f0 !important;
+}
+
+.sos-calming-music-panel {
+  width: 100%;
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(45, 212, 191, 0.3);
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.sos-calming-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sos-calming-mode-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sos-calming-tab-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.sos-calming-tab-btn.is-active {
+  background: rgba(20, 184, 166, 0.28);
+  border-color: #2dd4bf;
+  color: #ffffff;
+}
+
+.sos-calming-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sos-calming-preset-btn {
+  padding: 9px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.18s ease;
+}
+
+.sos-calming-preset-btn:hover {
+  border-color: rgba(45, 212, 191, 0.65);
+  background: rgba(20, 184, 166, 0.18);
+}
+
+.sos-calming-preset-btn.is-playing {
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.55), rgba(16, 185, 129, 0.45));
+  border-color: #2dd4bf;
+  box-shadow: 0 0 16px rgba(45, 212, 191, 0.35);
+}
+
+.sos-calming-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.sos-calming-volume-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: #2dd4bf;
+  cursor: pointer;
+}
+
+.sos-calming-yt-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sos-calming-yt-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-size: 0.82rem;
+  box-sizing: border-box;
+}
+
+.sos-calming-yt-input::placeholder {
+  color: #94a3b8;
+}
+
+.sos-calming-action-btn {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(45, 212, 191, 0.55);
+  background: rgba(13, 148, 136, 0.35);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sos-calming-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sos-calming-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.28);
+}
+
+.sos-calming-error {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.55);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.sos-calming-note {
+  margin-top: 8px;
+  font-size: 0.76rem;
+  color: #99f6e4;
+}
+
+@media (max-width: 480px) {
+  .emergency-calm-box {
+    padding: 20px 14px !important;
+    border-radius: 20px !important;
+  }
+
+  .sos-calming-presets-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sos-calming-preset-btn {
+    flex-direction: row;
+    justify-content: center;
+    padding: 8px 10px;
+  }
 }
 
 /* ========================================================
@@ -22469,93 +22631,6 @@ body.theme-light .sort-select-box,
   background-color: #ffffff !important;
 }
 
-/* =========================================================================
-   PHÒNG ĐẬP PHÁ ẢO (VIRTUAL RAGE ROOM) - HIỆU ỨNG ĐỔ BỂ CỰC MẠNH & RUNG CHẤN ĐÃ TAI
-   ========================================================================= */
-
-/* Rung chấn toàn phòng đập phá khi có cú đập mạnh */
-.is-rage-shaking {
-  animation: rageRoomEarthquake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
-}
-
-@keyframes rageRoomEarthquake {
-  0% { transform: translate(0, 0) rotate(0deg); }
-  12% { transform: translate(-8px, 6px) rotate(-1.5deg); }
-  25% { transform: translate(8px, -5px) rotate(1.5deg); }
-  37% { transform: translate(-6px, 4px) rotate(-1deg); }
-  50% { transform: translate(5px, -3px) rotate(0.8deg); }
-  65% { transform: translate(-3px, 2px) rotate(-0.5deg); }
-  80% { transform: translate(2px, -1px) rotate(0.3deg); }
-  100% { transform: translate(0, 0) rotate(0deg); }
-}
-
-/* Đĩa CD / Vinyl quay quay phát nhạc BGM xả giận */
-@keyframes rageVinylSpin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-/* Sóng xung kích nổ tung khi gốm sứ vỡ */
-@keyframes rageShockwave {
-  0% {
-    transform: translate(-50%, -50%) scale(0.15);
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.85;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(2.8);
-    opacity: 0;
-  }
-}
-
-/* Chớp sáng flash nổ tung */
-@keyframes rageFlashBurst {
-  0% {
-    transform: translate(-50%, -50%) scale(0.3);
-    opacity: 1;
-  }
-  60% {
-    opacity: 0.8;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(2.2);
-    opacity: 0;
-  }
-}
-
-/* Mảnh vỡ gốm sứ văng tung tóe nhiều hướng có trọng lực */
-@keyframes rageShardFly {
-  0% {
-    transform: translate(0, 0) scale(1) rotate(0deg);
-    opacity: 1;
-  }
-  40% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate(var(--shard-x), calc(var(--shard-y) + 40px)) scale(0.35) rotate(var(--shard-rot));
-    opacity: 0;
-  }
-}
-
-/* Tem đỏ cộp dấu "ĐÃ ĐẬP TAN TÀNH!" */
-@keyframes rageStampSlam {
-  0% {
-    transform: scale(3.5) rotate(-25deg);
-    opacity: 0;
-  }
-  70% {
-    transform: scale(0.92) rotate(-8deg);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1) rotate(-6deg);
-    opacity: 1;
-  }
-}
-
 @keyframes spinRecord {
   from {
     transform: rotate(0deg);
@@ -27809,7 +27884,7 @@ body.theme-light .ambient-quality-toggle-pill,
   border-color: rgba(2, 132, 199, 0.35);
 }
 
-/* Header Wellness Split Navigation (Liền khối "Trạm Chữa Lành | 17 ▾") */
+/* Header Wellness Split Navigation (Liền khối "Trạm Chữa Lành | 16 ▾") */
 .site-header .header-wellness-split-group {
   display: inline-flex;
   align-items: center;
@@ -29729,13 +29804,106 @@ body.theme-dark .edit-profile-modal-box .profile-modal-surface-override,
 
 body.theme-dark .edit-profile-modal-box .alert-message.error,
 body.theme-dark .create-post-modal-box .alert-message.error,
+body.theme-dark .create-post-modal-box .modal-error,
 body.theme-dark .edit-post-modal-box .modal-error,
+[data-theme="dark"] .create-post-modal-box .modal-error,
 [data-theme="dark"] .edit-post-modal-box .modal-error,
 .mode-dark .edit-profile-modal-box .alert-message.error,
 .mode-dark .create-post-modal-box .alert-message.error,
+.mode-dark .create-post-modal-box .modal-error,
 .mode-dark .edit-post-modal-box .modal-error {
   background: rgba(127, 29, 29, 0.45) !important;
-  border-color: rgba(248, 113, 113, 0.55) !important;
+  border: 1px solid rgba(248, 113, 113, 0.55) !important;
+  color: #fecaca !important;
+}
+
+.modal-info-banner {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-left: 4px solid #10b981;
+  color: #065f46;
+  padding: 10px 14px;
+  border-radius: 6px;
+  font-size: 0.86rem;
+  margin-bottom: 14px;
+  font-weight: 500;
+}
+
+body.theme-dark .modal-info-banner,
+[data-theme="dark"] .modal-info-banner,
+.mode-dark .modal-info-banner {
+  background: rgba(6, 78, 59, 0.45) !important;
+  border-color: rgba(52, 211, 153, 0.48) !important;
+  border-left-color: #34d399 !important;
+  color: #bbf7d0 !important;
+}
+
+.modal-offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 0.84rem;
+  color: #c2410c;
+}
+
+body.theme-dark .modal-offline-banner,
+[data-theme="dark"] .modal-offline-banner,
+.mode-dark .modal-offline-banner {
+  background: rgba(154, 52, 18, 0.35) !important;
+  border-color: rgba(251, 146, 60, 0.48) !important;
+  color: #fed7aa !important;
+}
+
+.create-post-draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 9px 14px;
+  margin-bottom: 14px;
+  font-size: 0.84rem;
+  color: #1e40af;
+  box-shadow: 0 1px 3px rgba(30, 64, 175, 0.05);
+}
+
+body.theme-dark .create-post-draft-banner,
+[data-theme="dark"] .create-post-draft-banner,
+.mode-dark .create-post-draft-banner {
+  background: rgba(30, 58, 138, 0.35) !important;
+  border-color: rgba(56, 189, 248, 0.42) !important;
+  color: #bae6fd !important;
+  box-shadow: none;
+}
+
+.create-post-draft-clear-btn {
+  background: #fee2e2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+body.theme-dark .create-post-draft-clear-btn,
+[data-theme="dark"] .create-post-draft-clear-btn,
+.mode-dark .create-post-draft-clear-btn {
+  background: rgba(127, 29, 29, 0.5) !important;
+  border-color: rgba(248, 113, 113, 0.5) !important;
   color: #fecaca !important;
 }
 

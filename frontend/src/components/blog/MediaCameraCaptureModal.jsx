@@ -1,9 +1,30 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { playClickSound } from '../../utils/soundEffects';
+import {
+  getCleanVideoMimeAndExt,
+  resolveValidatedMediaFile,
+  IMAGE_INPUT_ACCEPT,
+  VIDEO_INPUT_ACCEPT,
+} from '../../utils/media-mime';
 
-export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose, onMediaCaptured }) => {
-  const [activeTab, setActiveTab] = useState(initialTab === 'video' ? 'video' : 'photo'); // 'photo' | 'video'
+export const MediaCameraCaptureModal = ({
+  isOpen,
+  initialTab = 'photo',
+  allowedMode = 'both',
+  onClose,
+  onMediaCaptured,
+}) => {
+  const resolveTabForMode = useCallback(
+    (requestedTab) => {
+      if (allowedMode === 'photo') return 'photo';
+      if (allowedMode === 'video') return 'video';
+      return requestedTab === 'video' ? 'video' : 'photo';
+    },
+    [allowedMode]
+  );
+
+  const [activeTab, setActiveTab] = useState(() => resolveTabForMode(initialTab)); // 'photo' | 'video'
   const [cameraStream, setCameraStream] = useState(null);
   const [cameraError, setCameraError] = useState('');
   const [facingMode, setFacingMode] = useState('user'); // 'user' (trước) | 'environment' (sau)
@@ -143,9 +164,9 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
 
   useEffect(() => {
     if (isOpen === true) {
-      setActiveTab(initialTab === 'video' ? 'video' : 'photo');
+      setActiveTab(resolveTabForMode(initialTab));
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, resolveTabForMode]);
 
   useEffect(() => {
     if (isOpen === true) {
@@ -329,8 +350,9 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
 
       recorder.onstop = () => {
         const chunkMimeType = recordedChunksRef.current[0]?.type || '';
-        const finalMimeType = recorder.mimeType || supportedMimeType || chunkMimeType || 'video/webm';
-        const blob = new Blob(recordedChunksRef.current, { type: finalMimeType });
+        const rawMimeType = recorder.mimeType || supportedMimeType || chunkMimeType || 'video/webm';
+        const { mimeType: cleanMimeType } = getCleanVideoMimeAndExt(rawMimeType);
+        const blob = new Blob(recordedChunksRef.current, { type: cleanMimeType });
         if (!blob || blob.size === 0) {
           setCameraError('Không thu được khung hình video từ Webcam. Vui lòng quay tối thiểu 1 giây rồi dừng.');
           setIsRecording(false);
@@ -379,10 +401,9 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
     playClickSound();
     if (!recordedVideoBlob) return;
 
-    const mimeType = recordedVideoBlob.type || 'video/webm';
-    const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+    const { mimeType: cleanMimeType, ext } = getCleanVideoMimeAndExt(recordedVideoBlob.type);
     const videoFile = new File([recordedVideoBlob], `webcam-video-${Date.now()}.${ext}`, {
-      type: mimeType,
+      type: cleanMimeType,
       lastModified: Date.now(),
     });
 
@@ -401,13 +422,32 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
   // Fallback tải file trực tiếp từ camera qua HTML5 file input
   const handleFallbackFileSelect = (e) => {
     const file = e.target.files?.[0];
+    if (e.target) {
+      e.target.value = '';
+    }
     if (!file) return;
 
-    const isVid = file.type.startsWith('video');
+    const expectedMode = allowedMode === 'both' ? activeTab : allowedMode;
+    const validation = resolveValidatedMediaFile(file, expectedMode);
+    if (!validation.valid) {
+      setCameraError(validation.reason);
+      return;
+    }
+
+    const isVid = validation.mediaType === 'video';
+    let safeFile = file;
+    if (isVid && String(file.type || '').includes(';')) {
+      const { mimeType: cleanMime, ext } = getCleanVideoMimeAndExt(validation.cleanMime || file.type);
+      safeFile = new File([file], file.name || `webcam-video-${Date.now()}.${ext}`, {
+        type: cleanMime,
+        lastModified: Date.now(),
+      });
+    }
+
     if (onMediaCaptured) {
       onMediaCaptured({
         type: isVid ? 'video' : 'image',
-        file,
+        file: safeFile,
         source: 'camera_fallback',
       });
     }
@@ -474,33 +514,55 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
             </h3>
           </div>
 
-          {/* Tab chuyển đổi Chụp Ảnh / Quay Video */}
-          <div style={{ display: 'flex', background: 'rgba(255, 255, 255, 0.08)', borderRadius: '8px', padding: '3px' }}>
-            <button
-              type="button"
-              className={`toolbar-btn ${activeTab === 'photo' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveTab('photo');
-                setCapturedPhoto(null);
-                setRecordedVideoBlob(null);
+          {/* Tab chuyển đổi Chụp Ảnh / Quay Video (ẩn tab đối diện khi modal đang khóa theo chế độ bài viết) */}
+          {allowedMode === 'both' ? (
+            <div style={{ display: 'flex', background: 'rgba(255, 255, 255, 0.08)', borderRadius: '8px', padding: '3px' }}>
+              <button
+                type="button"
+                className={`toolbar-btn ${activeTab === 'photo' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveTab('photo');
+                  setCapturedPhoto(null);
+                  setRecordedVideoBlob(null);
+                }}
+                style={{ padding: '5px 12px', fontSize: '0.8rem', fontWeight: 700 }}
+              >
+                📸 Chụp Ảnh
+              </button>
+              <button
+                type="button"
+                className={`toolbar-btn ${activeTab === 'video' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveTab('video');
+                  setCapturedPhoto(null);
+                  setRecordedVideoBlob(null);
+                }}
+                style={{ padding: '5px 12px', fontSize: '0.8rem', fontWeight: 700 }}
+              >
+                🎥 Quay Video
+              </button>
+            </div>
+          ) : (
+            <span
+              style={{
+                padding: '5px 12px',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                borderRadius: '999px',
+                background:
+                  allowedMode === 'photo'
+                    ? 'rgba(16, 185, 129, 0.16)'
+                    : 'rgba(249, 115, 22, 0.16)',
+                color: allowedMode === 'photo' ? '#10b981' : '#f97316',
+                border:
+                  allowedMode === 'photo'
+                    ? '1px solid rgba(52, 211, 153, 0.4)'
+                    : '1px solid rgba(251, 146, 60, 0.45)',
               }}
-              style={{ padding: '5px 12px', fontSize: '0.8rem', fontWeight: 700 }}
             >
-              📸 Chụp Ảnh
-            </button>
-            <button
-              type="button"
-              className={`toolbar-btn ${activeTab === 'video' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveTab('video');
-                setCapturedPhoto(null);
-                setRecordedVideoBlob(null);
-              }}
-              style={{ padding: '5px 12px', fontSize: '0.8rem', fontWeight: 700 }}
-            >
-              🎥 Quay Video
-            </button>
-          </div>
+              {allowedMode === 'photo' ? '📸 Chỉ Chụp Ảnh' : '🎥 Chỉ Quay Video'}
+            </span>
+          )}
         </div>
 
         {/* Khung Hiển Thị Camera / Preview */}
@@ -551,7 +613,7 @@ export const MediaCameraCaptureModal = ({ isOpen, initialTab = 'photo', onClose,
                 <input
                   ref={fallbackInputRef}
                   type="file"
-                  accept={activeTab === 'photo' ? 'image/*' : 'video/*'}
+                  accept={activeTab === 'photo' ? IMAGE_INPUT_ACCEPT : VIDEO_INPUT_ACCEPT}
                   capture="environment"
                   style={{ display: 'none' }}
                   onChange={handleFallbackFileSelect}

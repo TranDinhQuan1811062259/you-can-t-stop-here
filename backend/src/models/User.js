@@ -204,6 +204,11 @@ const userSchema = new mongoose.Schema(
       },
       presetId: { type: String, default: 'lofi_night' },
     },
+    sosCalmingMusicUrl: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     customVoiceProfile: {
       enabled: { type: Boolean, default: false },
       voiceName: { type: String, default: 'Giọng đọc chính chủ của tôi' },

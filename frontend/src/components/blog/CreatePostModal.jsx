@@ -23,6 +23,12 @@ import {
   sanitizeSafePreviewMediaUrl,
   isVideoMediaUrl,
 } from '../../utils/safe-url';
+import {
+  IMAGE_INPUT_ACCEPT,
+  VIDEO_INPUT_ACCEPT,
+  resolveValidatedMediaFile,
+  getCleanVideoMimeAndExt,
+} from '../../utils/media-mime';
 
 const DEFAULT_FALLBACK_CATEGORIES = [
   { _id: 'cat_work_life', name: 'Công Sở & Sự Nghiệp', icon: '💼', slug: 'cong-so' },
@@ -358,6 +364,15 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
   // ==========================================
   const uploadSelectedImageFile = async (rawFile, successLabel = 'ảnh') => {
     if (!rawFile) return;
+    const expectedMode = postFormat === 'photo' ? 'photo' : 'both';
+    const mimeCheck = resolveValidatedMediaFile(rawFile, expectedMode);
+    if (!mimeCheck.valid || mimeCheck.mediaType !== 'image') {
+      setErrorMsg(
+        mimeCheck.reason || 'Chỉ chấp nhận tệp ảnh hợp lệ (JPG, PNG, WEBP, GIF).'
+      );
+      return;
+    }
+
     setErrorMsg('');
     setInfoMsg('⚡ Đang tối ưu và tải ảnh lên Cloudinary...');
     setUploadingCover(true);
@@ -412,7 +427,29 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
 
   const uploadSelectedVideoFile = async (rawVideoFile, successLabel = 'video') => {
     if (!rawVideoFile) return;
-    if (rawVideoFile.size > 50 * 1024 * 1024) {
+    const mimeCheck = resolveValidatedMediaFile(rawVideoFile, 'video');
+    if (!mimeCheck.valid || mimeCheck.mediaType !== 'video') {
+      setErrorMsg(
+        mimeCheck.reason || 'Chỉ chấp nhận tệp video hợp lệ (.mp4, .webm, .mov, .mkv).'
+      );
+      return;
+    }
+
+    let preparedVideoFile = rawVideoFile;
+    if (String(rawVideoFile.type || '').includes(';') || !(rawVideoFile instanceof File)) {
+      const { mimeType: cleanMime, ext } = getCleanVideoMimeAndExt(
+        mimeCheck.cleanMime || rawVideoFile.type
+      );
+      preparedVideoFile = new File(
+        [rawVideoFile],
+        rawVideoFile instanceof File && rawVideoFile.name
+          ? rawVideoFile.name
+          : `webcam-video-${Date.now()}.${ext}`,
+        { type: cleanMime, lastModified: Date.now() }
+      );
+    }
+
+    if (preparedVideoFile.size > 50 * 1024 * 1024) {
       setErrorMsg('Dung lượng video tối đa 50MB. Vui lòng quay đoạn ngắn hơn hoặc dùng link YouTube/MP4.');
       return;
     }
@@ -420,15 +457,15 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     setErrorMsg('');
     setInfoMsg('🎬 Đang tải thước phim ngắn lên Cloudinary...');
     setUploadingCover(true);
-    pendingUploadFileRef.current = { type: 'video', file: rawVideoFile };
+    pendingUploadFileRef.current = { type: 'video', file: preparedVideoFile };
 
     try {
       try {
-        const previewObjUrl = URL.createObjectURL(rawVideoFile);
+        const previewObjUrl = URL.createObjectURL(preparedVideoFile);
         setLocalPreview('video', previewObjUrl);
       } catch (_) {}
 
-      const uploadResult = await uploadService.uploadMedia(rawVideoFile);
+      const uploadResult = await uploadService.uploadMedia(preparedVideoFile);
       const remoteUrl = uploadResult?.secure_url || uploadResult?.url || '';
       if (!remoteUrl) {
         throw new Error('Máy chủ không trả về đường dẫn video hợp lệ.');
@@ -482,14 +519,24 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
     setIsCoverCameraOpen(false);
     if (!media) return;
 
+    if (postFormat === 'photo' && media.type === 'video') {
+      setErrorMsg('Tab Khoảnh khắc Ảnh chỉ hỗ trợ chụp hoặc tải lên tệp ảnh.');
+      return;
+    }
+    if (postFormat === 'video' && media.type !== 'video') {
+      setErrorMsg('Tab Video Ngắn chỉ hỗ trợ quay hoặc tải lên video.');
+      return;
+    }
+
     if (media.type === 'video') {
       setPostFormat('video');
       let videoFile = media.file;
       if (!videoFile && media.dataUrl) {
         try {
           const blob = await fetch(media.dataUrl).then((r) => r.blob());
-          videoFile = new File([blob], `webcam-video-${Date.now()}.webm`, {
-            type: blob.type || 'video/webm',
+          const { mimeType: cleanMime, ext } = getCleanVideoMimeAndExt(blob.type);
+          videoFile = new File([blob], `webcam-video-${Date.now()}.${ext}`, {
+            type: cleanMime,
           });
         } catch (_) {}
       }
@@ -1128,39 +1175,11 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
         </p>
 
         {errorMsg && <div className="modal-error">{errorMsg}</div>}
-        {infoMsg && (
-          <div
-            style={{
-              background: '#ecfdf5',
-              borderLeft: '4px solid #10b981',
-              color: '#065f46',
-              padding: '10px 14px',
-              borderRadius: '4px',
-              fontSize: '0.86rem',
-              marginBottom: '14px',
-              fontWeight: 500,
-            }}
-          >
-            {infoMsg}
-          </div>
-        )}
+        {infoMsg && <div className="modal-info-banner">{infoMsg}</div>}
 
         {/* Cảnh báo trạng thái ngoại tuyến (Offline Network Guard) */}
         {isOffline && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              background: '#fff7ed',
-              border: '1px solid #fed7aa',
-              borderRadius: '10px',
-              padding: '10px 14px',
-              marginBottom: '14px',
-              fontSize: '0.84rem',
-              color: '#c2410c',
-            }}
-          >
+          <div className="modal-offline-banner">
             <span style={{ fontSize: '1.25rem' }}>📡</span>
             <div>
               <strong>Bạn đang ngoại tuyến:</strong> Nội dung đã được khóa an toàn trên máy, có thể nhấn <em>"Lưu chờ đăng khi có mạng"</em> để lưu vào hàng đợi chờ có mạng.
@@ -1168,50 +1187,39 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
           </div>
         )}
 
-        {/* Thanh Nhập nội dung từ file */}
-        <div className="doc-import-bar">
-          <div className="doc-import-info">
-            <span style={{ fontSize: '1.25rem' }}>📄</span>
-            <span>
-              <strong>Bạn đã viết sẵn bài tâm sự?</strong> Nhập nhanh từ file Word (.docx), PDF hoặc TXT.
-            </span>
+        {/* Thanh Nhập nội dung từ file (chỉ hiển thị cho Bài viết sâu) */}
+        {postFormat === 'article' && (
+          <div className="doc-import-bar">
+            <div className="doc-import-info">
+              <span style={{ fontSize: '1.25rem' }}>📄</span>
+              <span>
+                <strong>Bạn đã viết sẵn bài tâm sự?</strong> Nhập nhanh từ file Word (.docx), PDF hoặc TXT.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="doc-import-btn"
+              disabled={importingDoc}
+              onClick={() => docFileInputRef.current?.click()}
+            >
+              {importingDoc ? '⏳ Đang đọc file...' : '📂 Chọn file Word/PDF/TXT'}
+            </button>
+            <input
+              type="file"
+              ref={docFileInputRef}
+              accept=".docx,.doc,.pdf,.txt,.md,.rtf"
+              style={{ display: 'none' }}
+              onChange={handleDocFileSelect}
+            />
           </div>
-          <button
-            type="button"
-            className="doc-import-btn"
-            disabled={importingDoc}
-            onClick={() => docFileInputRef.current?.click()}
-          >
-            {importingDoc ? '⏳ Đang đọc file...' : '📂 Chọn file Word/PDF/TXT'}
-          </button>
-          <input
-            type="file"
-            ref={docFileInputRef}
-            accept=".docx,.doc,.pdf,.txt,.md,.rtf"
-            style={{ display: 'none' }}
-            onChange={handleDocFileSelect}
-          />
-        </div>
+        )}
 
         {/* Cảnh báo kiểm duyệt an toàn thời gian thực */}
         {(() => {
           const safety = analyzeContentSafety(formData.title, formData.summary, formData.content, formData.tags ? formData.tags.split(',') : []);
           if (!safety.isFlagged) return null;
           return (
-            <div
-              style={{
-                background: '#fffbeb',
-                border: '1px solid #fde68a',
-                borderRadius: '8px',
-                padding: '10px 14px',
-                marginBottom: '14px',
-                color: '#92400e',
-                fontSize: '0.84rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-              }}
-            >
+            <div className="modal-safety-warning-box">
               <span style={{ fontSize: '1.25rem' }}>🛡️</span>
               <div>
                 <strong>Lưu ý an toàn:</strong> Nội dung có chứa từ ngữ nhạy cảm ({safety.foundWords.join(', ')}). Hệ thống sẽ tự động chèn dấu chấm (D.I.E, c.h.ế.t...) và gắn cờ để Admin kiểm duyệt nhằm bảo vệ website không bị vi phạm.
@@ -1222,21 +1230,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
 
         {/* Banner thông báo đã khôi phục bản nháp tự động */}
         {hasRestoredDraft && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              background: '#eff6ff',
-              border: '1px solid #bfdbfe',
-              borderRadius: '10px',
-              padding: '9px 14px',
-              marginBottom: '14px',
-              fontSize: '0.84rem',
-              color: '#1e40af',
-              boxShadow: '0 1px 3px rgba(30, 64, 175, 0.05)',
-            }}
-          >
+          <div className="create-post-draft-banner">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '1.05rem' }}>📋</span>
               <span>
@@ -1246,20 +1240,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
             <button
               type="button"
               onClick={handleClearDraft}
-              style={{
-                background: '#fee2e2',
-                border: '1px solid #fecaca',
-                color: '#b91c1c',
-                padding: '4px 10px',
-                borderRadius: '6px',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                transition: 'all 0.15s ease',
-              }}
+              className="create-post-draft-clear-btn"
               title="Xóa bản nháp này để viết bài hoàn toàn mới"
             >
               ✕ Xóa nháp
@@ -1484,7 +1465,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
                   <input
                     ref={videoFileInputRef}
                     type="file"
-                    accept="video/mp4,video/webm,video/quicktime,video/*"
+                    accept={VIDEO_INPUT_ACCEPT}
                     style={{ display: 'none' }}
                     onChange={handleVideoFileChange}
                   />
@@ -1547,7 +1528,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
             <div className="form-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '8px' }}>
                 <label style={{ margin: 0, fontWeight: 700 }}>
-                  {postFormat === 'photo' ? 'Hình ảnh khoảnh khắc (Bắt buộc) 📸' : 'Ảnh bìa bài viết (Hỗ trợ JPG/PNG, GIF & Chụp trực tiếp 🎬)'}
+                  {postFormat === 'photo' ? 'Hình ảnh khoảnh khắc (Bắt buộc) 📸' : 'Ảnh bìa bài viết (Hỗ trợ JPG/PNG, WEBP, GIF & Webcam)'}
                 </label>
                 <button
                   type="button"
@@ -1570,13 +1551,13 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
                     cursor: 'pointer',
                   }}
                 >
-                  📸 Chụp từ Camera/Webcam
+                  {postFormat === 'photo' ? '📸 Chụp Ảnh từ Webcam' : '📸 Chụp / Quay từ Webcam'}
                 </button>
               </div>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 }}>
                 <input
                   type="file"
-                  accept="image/*,.gif"
+                  accept={IMAGE_INPUT_ACCEPT}
                   onChange={handleCoverImageChange}
                   disabled={uploadingCover}
                   style={{ fontSize: '0.85rem', maxWidth: '100%', minWidth: 0, flex: '1 1 180px' }}
@@ -1956,6 +1937,7 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
         <MediaCameraCaptureModal
           isOpen={isCoverCameraOpen}
           initialTab={cameraInitialTab}
+          allowedMode={postFormat === 'photo' ? 'photo' : postFormat === 'video' ? 'video' : 'both'}
           onClose={() => setIsCoverCameraOpen(false)}
           onMediaCaptured={handleCoverCameraCaptured}
         />
