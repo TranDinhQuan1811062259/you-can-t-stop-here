@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { playClickSound } from '../../utils/soundEffects';
 import { triggerThresholdTick } from '../../utils/haptics';
 import { prefetchPosts } from '../../services/postService';
+import { useTilt3D } from '../../hooks/useTilt3D';
 import {
   getAdjacentTopics,
   peekPendingBannerTransition,
@@ -97,6 +98,11 @@ export const CategoryHeroBanner = ({
   const location = useLocation();
 
   const bannerRef = useRef(null);
+  const {
+    onMouseMove: handleBannerTiltMove,
+    onMouseLeave: handleBannerTiltLeave,
+    resetTilt: resetBannerTilt,
+  } = useTilt3D({ maxTilt: 3.5, externalRef: bannerRef });
   const rafIdRef = useRef(null);
   const commitTimerRef = useRef(null);
   const commitSafetyTimerRef = useRef(null);
@@ -617,7 +623,18 @@ export const CategoryHeroBanner = ({
         swipeEnabled ? 'is-swipe-enabled' : ''
       }`}
       style={paddingStyle}
-      onPointerDown={handlePointerDown}
+      onMouseMove={(e) => {
+        if (dragStateRef.current.active || dragStateRef.current.isHorizontal || isCommittingRef.current) {
+          resetBannerTilt();
+          return;
+        }
+        handleBannerTiltMove(e);
+      }}
+      onMouseLeave={handleBannerTiltLeave}
+      onPointerDown={(e) => {
+        resetBannerTilt();
+        handlePointerDown(e);
+      }}
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointerDrag}
       onPointerCancel={finishPointerDrag}
@@ -704,69 +721,71 @@ export const CategoryHeroBanner = ({
         key={activeSlug || `__${variant}__`}
         className={`container hero-banner-container category-banner-inner ${enterClass}`}
       >
-        {badgeContent && <div className="hero-tag-pill-wrap">{badgeContent}</div>}
+        <div className="hero-spatial-stage">
+          {badgeContent && <div className="hero-tag-pill-wrap">{badgeContent}</div>}
 
-        <h1
-          className="hero-title"
-          style={variant === 'category' ? { textTransform: 'capitalize' } : undefined}
-        >
-          {titleContent}
-        </h1>
+          <h1
+            className="hero-title"
+            style={variant === 'category' ? { textTransform: 'capitalize' } : undefined}
+          >
+            {titleContent}
+          </h1>
 
-        {subtitle && <p className="hero-subtitle">{subtitle}</p>}
+          {subtitle && <p className="hero-subtitle">{subtitle}</p>}
 
-        {actionsContent}
-        {extraContent}
+          {actionsContent}
+          {extraContent}
 
-        {/* Thanh chỉ báo không gian các chủ đề & dải chấm tròn đồng bộ trên cả Hero Trang Chủ và Banner Chủ Đề */}
-        {swipeEnabled && topics.length > 1 && (variant === 'home' || variant === 'category') && (
-          <div className="category-spatial-rail" aria-label="Điều hướng giữa các chủ đề">
-            <button
-              type="button"
-              className="spatial-rail-step"
-              disabled={!prevTopic}
-              onClick={() => prevTopic && commitTransition(prevTopic, 'prev')}
-              title={prevTopic ? `Về: ${prevTopic.name}` : 'Đang ở đầu danh sách'}
-            >
-              <span>←</span>
-              <span className="spatial-step-label">
-                {prevTopic ? `${prevTopic.icon} ${prevTopic.shortLabel || prevTopic.name}` : 'Đầu'}
-              </span>
-            </button>
+          {/* Thanh chỉ báo không gian các chủ đề & dải chấm tròn đồng bộ trên cả Hero Trang Chủ và Banner Chủ Đề */}
+          {swipeEnabled && topics.length > 1 && (variant === 'home' || variant === 'category') && (
+            <div className="category-spatial-rail" aria-label="Điều hướng giữa các chủ đề">
+              <button
+                type="button"
+                className="spatial-rail-step"
+                disabled={!prevTopic}
+                onClick={() => prevTopic && commitTransition(prevTopic, 'prev')}
+                title={prevTopic ? `Về: ${prevTopic.name}` : 'Đang ở đầu danh sách'}
+              >
+                <span>←</span>
+                <span className="spatial-step-label">
+                  {prevTopic ? `${prevTopic.icon} ${prevTopic.shortLabel || prevTopic.name}` : 'Đầu'}
+                </span>
+              </button>
 
-            <div className="spatial-rail-dots" role="tablist" aria-label="Danh sách chủ đề">
-              {topics.map((topic, idx) => {
-                const isActive = idx === currentIndex;
-                const dir = idx > currentIndex ? 'next' : 'prev';
-                return (
-                  <button
-                    key={topic.slug || '__home__'}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    className={`spatial-dot-btn ${isActive ? 'active' : ''}`}
-                    onClick={() => !isActive && commitTransition(topic, dir)}
-                    title={topic.name}
-                    aria-label={topic.name}
-                  />
-                );
-              })}
+              <div className="spatial-rail-dots" role="tablist" aria-label="Danh sách chủ đề">
+                {topics.map((topic, idx) => {
+                  const isActive = idx === currentIndex;
+                  const dir = idx > currentIndex ? 'next' : 'prev';
+                  return (
+                    <button
+                      key={topic.slug || '__home__'}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      className={`spatial-dot-btn ${isActive ? 'active' : ''}`}
+                      onClick={() => !isActive && commitTransition(topic, dir)}
+                      title={topic.name}
+                      aria-label={topic.name}
+                    />
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                className="spatial-rail-step"
+                disabled={!nextTopic}
+                onClick={() => nextTopic && commitTransition(nextTopic, 'next')}
+                title={nextTopic ? `Tới: ${nextTopic.name}` : 'Đang ở cuối danh sách'}
+              >
+                <span className="spatial-step-label">
+                  {nextTopic ? `${nextTopic.shortLabel || nextTopic.name} ${nextTopic.icon}` : 'Cuối'}
+                </span>
+                <span>→</span>
+              </button>
             </div>
-
-            <button
-              type="button"
-              className="spatial-rail-step"
-              disabled={!nextTopic}
-              onClick={() => nextTopic && commitTransition(nextTopic, 'next')}
-              title={nextTopic ? `Tới: ${nextTopic.name}` : 'Đang ở cuối danh sách'}
-            >
-              <span className="spatial-step-label">
-                {nextTopic ? `${nextTopic.shortLabel || nextTopic.name} ${nextTopic.icon}` : 'Cuối'}
-              </span>
-              <span>→</span>
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </section>
   );

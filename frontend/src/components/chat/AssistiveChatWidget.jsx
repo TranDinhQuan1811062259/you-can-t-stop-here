@@ -228,6 +228,24 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
     };
   }, [isWidgetOpen, closeWidget]);
 
+  useEffect(() => {
+    const handleForceCloseChat = () => {
+      closeWidget();
+    };
+    window.addEventListener('freedom_close_assistive_chat', handleForceCloseChat);
+    return () => {
+      window.removeEventListener('freedom_close_assistive_chat', handleForceCloseChat);
+    };
+  }, [closeWidget]);
+
+  useEffect(() => {
+    if (isWidgetOpen) {
+      try {
+        window.dispatchEvent(new CustomEvent('freedom_close_ai_bot'));
+      } catch (_) {}
+    }
+  }, [isWidgetOpen]);
+
   const handleBtnClick = () => {
     // Nếu vừa kéo rê nút đi chỗ khác thì không kích hoạt mở/đóng
     if (hasMovedRef.current) {

@@ -14,6 +14,7 @@ import { extractYouTubeId } from '../../utils/contentFormatter';
 import { calculateReadingTime } from '../../utils/readingTime';
 import { sanitizeSafeMediaUrl, isVideoUrl } from '../../utils/safe-url';
 import { AuthorQuickPeekWrapper } from '../profile/AuthorQuickPeekCard';
+import { useTilt3D } from '../../hooks/useTilt3D';
 
 const EditPostModal = lazy(() => import('./EditPostModal').then((m) => ({ default: m.EditPostModal || m.default })));
 
@@ -21,6 +22,11 @@ const DEFAULT_EMPTY_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org
 
 export const PostCard = ({ post }) => {
   const { user } = useAuth();
+  const {
+    ref: cardTiltRef,
+    onMouseMove: handleCardTiltMove,
+    onMouseLeave: handleCardTiltLeave,
+  } = useTilt3D({ maxTilt: 3.8 });
 
   const categoryName = post?.category?.name || 'Tâm sự';
   const categoryIcon = post?.category?.icon || (() => {
@@ -268,10 +274,15 @@ export const PostCard = ({ post }) => {
 
   return (
     <article
-      className={`post-card post-card-${postFormat} ${post.isFlagged ? 'is-flagged-card' : ''} ${hasAtmosphere ? 'has-atmosphere-card' : ''}`}
+      ref={cardTiltRef}
+      className={`post-card spatial-tilt-card post-card-${postFormat} ${post.isFlagged ? 'is-flagged-card' : ''} ${hasAtmosphere ? 'has-atmosphere-card' : ''}`}
       style={hasAtmosphere ? { borderTop: `3px solid ${customAccentColor}` } : {}}
+      onMouseMove={handleCardTiltMove}
       onMouseEnter={() => schedulePostPrefetch(false)}
-      onMouseLeave={cancelPostPrefetch}
+      onMouseLeave={() => {
+        cancelPostPrefetch();
+        handleCardTiltLeave();
+      }}
       onFocus={() => schedulePostPrefetch(true)}
     >
       {/* Hiệu ứng thời tiết tích tụ trên khung bài viết khi nhàn rỗi (Tuyết / Hoa / Lá / Tan chảy) */}

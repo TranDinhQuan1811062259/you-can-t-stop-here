@@ -21,6 +21,8 @@ import { FloatingFestiveMascot } from '../common/FloatingFestiveMascot';
 import { BackToTopButton } from '../common/BackToTopButton';
 import { WinterSnowOverlay } from '../common/WinterSnowOverlay';
 import { PageTransitionWrapper } from '../common/PageTransitionWrapper';
+import { CompanionBotWidget } from '../ai/CompanionBotWidget';
+import { IdleMistVeil } from '../common/IdleMistVeil';
 
 // Tối ưu Code-Splitting: Lazy load các modal toàn cục để giảm kích thước bundle MainLayout
 const CreatePostModal = lazy(() => import('../blog/CreatePostModal').then((m) => ({ default: m.CreatePostModal || m.default })));
@@ -88,6 +90,22 @@ export const MainLayout = () => {
       return false;
     }
   });
+  const [idleMistEnabled, setIdleMistEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('freedom_idle_mist_enabled') !== 'false';
+    } catch (e) {
+      return true;
+    }
+  });
+
+  const handleToggleIdleMist = () => {
+    const next = !idleMistEnabled;
+    playClickSound();
+    setIdleMistEnabled(next);
+    try {
+      localStorage.setItem('freedom_idle_mist_enabled', String(next));
+    } catch (e) {}
+  };
 
   const handleToggleOptInWidget = (storageKey, setter, currentValue) => {
     const next = !currentValue;
@@ -114,6 +132,12 @@ export const MainLayout = () => {
     try {
       localStorage.setItem('freedom_pref_collapsed', String(collapsed));
     } catch (e) {}
+  };
+
+  const handlePreviewIdleMist = () => {
+    playClickSound();
+    handleToggleCollapse(true);
+    window.dispatchEvent(new CustomEvent('freedom_idle_mist_preview'));
   };
 
   // Giữ vị trí Cụm tiện ích trong màn hình khi thay đổi kích thước cửa sổ (có chống bão sự kiện Debounce)
@@ -308,8 +332,13 @@ export const MainLayout = () => {
       if (backOnlineTimer) clearTimeout(backOnlineTimer);
     };
 
+    const handleOpenCreatePostEvent = () => {
+      setIsCreateOpen(true);
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('freedom_open_create_post', handleOpenCreatePostEvent);
 
     return () => {
       if (cleanupIdleEngine) cleanupIdleEngine();
@@ -323,6 +352,7 @@ export const MainLayout = () => {
       window.removeEventListener('freedom_ai_player_visibility', handleAudioVisibility);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('freedom_open_create_post', handleOpenCreatePostEvent);
     };
   }, []);
 
@@ -590,6 +620,27 @@ export const MainLayout = () => {
               <span className="pref-label">{showPwaBanner ? 'Banner App: Bật' : 'Banner App'}</span>
             </button>
 
+            <button
+              type="button"
+              className={`quick-pref-btn ${idleMistEnabled ? 'sound-on' : 'sound-off'}`}
+              onClick={handleToggleIdleMist}
+              title="Bật/tắt chế độ Phủ sương thư giãn sau 50s không tương tác"
+              aria-pressed={idleMistEnabled}
+            >
+              <span className="pref-icon" aria-hidden="true">🌬️</span>
+              <span className="pref-label">{idleMistEnabled ? 'Phủ sương: Bật' : 'Phủ sương: Tắt'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="quick-pref-btn idle-mist-preview-btn"
+              onClick={handlePreviewIdleMist}
+              title="Xem thử hiệu ứng Phủ sương & Quạt tan ngay lập tức"
+            >
+              <span className="pref-icon" aria-hidden="true">✨</span>
+              <span className="pref-label">Xem thử</span>
+            </button>
+
             {/* Nút Thu Gọn Tiện Ích */}
             <button
               type="button"
@@ -681,6 +732,13 @@ export const MainLayout = () => {
         <AssistiveChatWidget onOpenCreatePost={() => setIsCreateOpen(true)} />
       )}
 
+      {/* AI Bot Đồng Hành (Hỗ trợ cả khách và thành viên, tự xếp tầng gọn gàng phía trên Quick Dock) */}
+      <CompanionBotWidget
+        onOpenCreatePost={() => setIsCreateOpen(true)}
+        hasChatDock={isAuthenticated}
+        isAiPlayerActive={isAiPlayerActive}
+      />
+
       {/* PWA App Install Banner (Banner nổi mặc định TẮT, Modal hướng dẫn vẫn mở khi bấm từ menu) */}
       <PwaInstallPrompt showFloatingBanner={showPwaBanner} />
 
@@ -688,10 +746,16 @@ export const MainLayout = () => {
       {showDeskPet && <DeskCompanionPet />}
 
       {/* Nút Cuộn Nhanh Lên Đầu Trang (Back to Top) */}
-      <BackToTopButton />
+      <BackToTopButton
+        hasChatDock={isAuthenticated}
+        isAiPlayerActive={isAiPlayerActive}
+      />
 
       {/* SVG Filters cho hiệu ứng Mùa Hè tan chảy & Mùa Đông băng giá */}
       <IdleWeatherSvgFilters />
+
+      {/* Màn Sương Thư Giãn Khi Nghỉ 50s & Hiệu Ứng Quạt Tan (Zero-Lag Self-Unmounting) */}
+      <IdleMistVeil enabled={idleMistEnabled} />
     </div>
   );
 };

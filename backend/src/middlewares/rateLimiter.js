@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { sendError } from '../utils/apiResponse.js';
 import { normalizeVietnamPhone } from '../utils/identifier-helper.js';
 
@@ -239,6 +239,31 @@ export const newsletterLimiter = rateLimit({
       message: 'Bạn đã thực hiện đăng ký bản tin quá nhiều lần trong thời gian ngắn. Vui lòng chờ 1 phút rồi thử lại!',
       status: 429,
       errors: { retryAfter: 60 },
+    });
+  },
+  skip: () => process.env.NODE_ENV === 'test',
+});
+
+/**
+ * 8. Giới hạn tần suất trò chuyện với Bạn Đồng Hành AI (/api/ai/chat)
+ * - Tối đa 15 tin nhắn / 5 phút theo userId (nếu đã đăng nhập) hoặc IP.
+ * - Ngăn chặn spam đốt quota Gemini API.
+ */
+export const aiChatLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000, // 5 phút
+  limit: 15, // Tối đa 15 tin nhắn mỗi user/IP trong 5 phút
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?._id
+      ? `ai_user:${String(req.user._id)}`
+      : `ai_ip:${ipKeyGenerator(req.ip || '127.0.0.1')}`,
+  handler: (_req, res) => {
+    res.setHeader('Retry-After', '300');
+    return sendError(res, {
+      message: 'Bạn đang trò chuyện khá nhanh rồi, hãy nghỉ một nhịp khoảng vài phút rồi nhắn tiếp với mình nhé!',
+      status: 429,
+      errors: { retryAfter: 300 },
     });
   },
   skip: () => process.env.NODE_ENV === 'test',

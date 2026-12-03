@@ -10,7 +10,7 @@ import { playClickSound } from '../../utils/soundEffects';
  * - Tương thích an toàn với safe-area-inset-bottom trên iPhone/iPad/Webview
  * - Dọn dẹp scroll listener triệt để khi unmount (Quy tắc 3 GEMINI.md)
  */
-export const BackToTopButton = () => {
+export const BackToTopButton = ({ hasChatDock = false, isAiPlayerActive = false }) => {
   const location = useLocation();
   const [isVisible, setIsVisible] = useState(false);
   const animFrameRef = useRef(null);
@@ -63,7 +63,9 @@ export const BackToTopButton = () => {
   return (
     <button
       type="button"
-      className={`back-to-top-btn ${isVisible ? 'is-visible' : 'is-hidden'}`}
+      className={`back-to-top-btn ${isVisible ? 'is-visible' : 'is-hidden'} ${
+        hasChatDock ? 'with-chat-and-ai-dock' : 'with-ai-only-dock'
+      } ${isAiPlayerActive ? 'with-ai-player' : ''}`}
       onClick={handleScrollToTop}
       aria-label="Cuộn lên đầu trang"
       title="Cuộn lên đầu trang"

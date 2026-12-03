@@ -72,6 +72,7 @@ export const StoryBar = ({ onOpenCreateStory, onOpenViewStory }) => {
         title="Tạo Story 24h kèm nhạc & cọ vẽ tự do"
       >
         <div
+          className="story-avatar-ring-3d"
           style={{
             position: 'relative',
             width: '62px',
@@ -161,6 +162,7 @@ export const StoryBar = ({ onOpenCreateStory, onOpenViewStory }) => {
             onMouseLeave={(e) => (e.currentTarget.style.transform = 'translateY(0)')}
           >
             <div
+              className="story-avatar-ring-3d"
               style={{
                 position: 'relative',
                 width: '62px',
