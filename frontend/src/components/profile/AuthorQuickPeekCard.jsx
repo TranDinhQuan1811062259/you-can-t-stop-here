@@ -20,7 +20,7 @@ const getSafeAvatar = (user, fallback = '') => {
   if (fallback && !fallback.includes('/images/man.jpg') && !fallback.includes('google_avatar')) {
     return fallback;
   }
-  if (user?.role === 'admin' || user?.email === 'anthonyq012025@gmail.com') {
+  if (user?.role === 'admin') {
     return '/uploads/1793903034671-886587470_122145020103357128_3735488146127846733_n.jpg';
   }
   return DEFAULT_AVATAR;

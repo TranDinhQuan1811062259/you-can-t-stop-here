@@ -115,15 +115,64 @@ export const verifyOtpHash = (otpCode, target, purpose, storedHash) => {
 };
 
 /**
- * Projects a Mongoose User document (or plain object) to safe public/session fields only.
+ * Resolves a safe avatar URL by dropping broken legacy placeholders.
+ */
+const resolveSafeProfileAvatar = (rawAvatar) => {
+  if (
+    rawAvatar &&
+    !String(rawAvatar).includes('/images/man.jpg') &&
+    !String(rawAvatar).includes('google_avatar')
+  ) {
+    return rawAvatar;
+  }
+  return '';
+};
+
+const DEFAULT_PROFILE_MUSIC = Object.freeze({
+  enabled: true,
+  title: 'Lofi Chill - Đêm muộn ở văn phòng',
+  artist: "You Can't Stop Here Chill Room",
+  sourceType: 'preset',
+  presetId: 'lofi_night',
+  url: 'https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3?filename=lofi-study-112191.mp3',
+});
+
+/**
+ * Projects a User document to strictly non-sensitive PUBLIC fields (for feed, comments, public profile).
+ * Strips email, phone, securityQuestions, PIN/2FA/password flags, googleId, and private wellness URLs.
+ */
+export const sanitizePublicUserForResponse = (userDoc) => {
+  if (!userDoc) return null;
+  const u = typeof userDoc.toObject === 'function' ? userDoc.toObject() : userDoc;
+
+  return {
+    _id: u._id,
+    name: u.name || 'Thành viên cộng đồng',
+    role: ['user', 'moderator', 'admin'].includes(u.role) ? u.role : 'user',
+    jobTitle: u.jobTitle || 'Thành viên cộng đồng',
+    avatar: resolveSafeProfileAvatar(u.avatar),
+    coverImage:
+      u.coverImage ||
+      'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?auto=format&fit=crop&w=1200&q=80',
+    bio: u.bio || '',
+    customLayout: u.customLayout || { theme: 'default', frameStyle: 'none', ambientEffect: 'particles' },
+    profileMusic: u.profileMusic || { ...DEFAULT_PROFILE_MUSIC },
+    socialLinks: u.socialLinks || {},
+    streakCount: u.streakCount || 0,
+    lastCheckInDate: u.lastCheckInDate || null,
+    createdAt: u.createdAt,
+  };
+};
+
+export const toPublicUser = sanitizePublicUserForResponse;
+
+/**
+ * Projects a Mongoose User document (or plain object) to safe SELF-session fields only (toSelfUser).
  */
 export const sanitizeUserForResponse = (userDoc, overrides = {}) => {
   if (!userDoc) return null;
   const u = typeof userDoc.toObject === 'function' ? userDoc.toObject() : userDoc;
-  const safeAvatar =
-    u.avatar && !String(u.avatar).includes('/images/man.jpg') && !String(u.avatar).includes('google_avatar')
-      ? u.avatar
-      : '';
+  const safeAvatar = resolveSafeProfileAvatar(u.avatar);
 
   const safeSecurityQuestions = Array.isArray(u.securityQuestions)
     ? u.securityQuestions
@@ -152,23 +201,17 @@ export const sanitizeUserForResponse = (userDoc, overrides = {}) => {
       'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?auto=format&fit=crop&w=1200&q=80',
     bio: u.bio || '',
     customLayout: u.customLayout || { theme: 'default', frameStyle: 'none', ambientEffect: 'particles' },
-    profileMusic: u.profileMusic || {
-      enabled: true,
-      title: 'Lofi Chill - Đêm muộn ở văn phòng',
-      artist: "You Can't Stop Here Chill Room",
-      sourceType: 'preset',
-      presetId: 'lofi_night',
-      url: 'https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3?filename=lofi-study-112191.mp3',
-    },
+    profileMusic: u.profileMusic || { ...DEFAULT_PROFILE_MUSIC },
     sosCalmingMusicUrl: typeof u.sosCalmingMusicUrl === 'string' ? u.sosCalmingMusicUrl.trim() : '',
     socialLinks: u.socialLinks || {},
     authProvider: u.authProvider || 'local',
-    googleId: u.googleId || '',
     streakCount: u.streakCount || 0,
     lastCheckInDate: u.lastCheckInDate || null,
     createdAt: u.createdAt,
   };
 };
+
+export const toSelfUser = sanitizeUserForResponse;
 
 /**
  * Generates an 8-character cryptographically secure temporary password

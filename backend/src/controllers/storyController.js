@@ -61,10 +61,22 @@ export const getActiveStories = async (req, res) => {
     }
 
     const now = Date.now();
-    // Lọc các story chưa quá hạn 24 tiếng
+    const requesterId = req.user?._id ? String(req.user._id) : '';
+    const isAdmin = req.user?.role === 'admin';
+
+    // Lọc các story chưa quá hạn 24 tiếng và ẩn replies riêng tư với người xem khác (chỉ tác giả/Admin mới thấy replies)
     const activeStories = store.stories
       .filter((s) => new Date(s.expiresAt).getTime() > now)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map((s) => {
+        const isOwner = Boolean(requesterId && s.userId && String(s.userId) === requesterId);
+        const rawReplies = Array.isArray(s.replies) ? s.replies : [];
+        return {
+          ...s,
+          replies: isOwner || isAdmin ? rawReplies : [],
+          repliesCount: rawReplies.length,
+        };
+      });
 
     return sendSuccess(res, {
       message: 'Lấy danh sách story 24h thành công',

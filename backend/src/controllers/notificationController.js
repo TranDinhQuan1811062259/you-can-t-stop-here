@@ -163,7 +163,10 @@ export const markAsRead = async (req, res) => {
 
     if (checkDbReady() && mongoose.isValidObjectId(id)) {
       try {
-        await Notification.findByIdAndUpdate(id, { isRead: true });
+        await Notification.findOneAndUpdate(
+          { _id: id, recipient: currentUserId },
+          { isRead: true }
+        );
       } catch (_) {}
     }
 
@@ -217,24 +220,46 @@ export const respondToFriendRequest = async (req, res) => {
 
     const store = loadStore();
     let notif = (store.notifications || []).find((n) => n._id === id);
+    let dbNotif = null;
 
-    let senderId = notif?.sender?._id;
-
-    if (checkDbReady() && !senderId && mongoose.isValidObjectId(id)) {
+    if (checkDbReady() && mongoose.isValidObjectId(id)) {
       try {
-        const dbNotif = await Notification.findById(id).lean();
-        if (dbNotif) {
-          senderId = dbNotif.sender?._id;
-        }
+        dbNotif = await Notification.findById(id).lean();
       } catch (_) {}
     }
 
+    const targetNotif = notif || dbNotif;
+    if (!targetNotif) {
+      return sendError(res, { message: 'Không tìm thấy lời mời kết bạn này', status: 404 });
+    }
+
+    if (String(targetNotif.recipient || '') !== currentUserId) {
+      return sendError(res, { message: 'Bạn không có quyền phản hồi thông báo của người khác.', status: 403 });
+    }
+
+    if (targetNotif.type !== 'friend_request') {
+      return sendError(res, { message: 'Thông báo này không phải lời mời kết bạn.', status: 400 });
+    }
+
+    const senderId = targetNotif.sender?._id ? String(targetNotif.sender._id) : '';
     if (!senderId) {
       return sendError(res, { message: 'Không tìm thấy lời mời kết bạn này', status: 404 });
     }
 
     const currentUser = (await findUserAnywhere(currentUserId)) || req.user;
     const senderUser = await findUserAnywhere(senderId);
+    const safeFriendDto = senderUser
+      ? {
+          _id: senderUser._id,
+          name: senderUser.name,
+          avatar: senderUser.avatar || '',
+          jobTitle: senderUser.jobTitle || 'Thành viên',
+          role: senderUser.role || 'user',
+          chatStatus: senderUser.chatStatus || 'online',
+          lastActiveAt: senderUser.lastActiveAt,
+          bio: senderUser.bio || '',
+        }
+      : null;
 
     if (action === 'accept') {
       // 1. Thêm nhau vào danh bạ bạn bè trong persistent store
@@ -323,7 +348,7 @@ export const respondToFriendRequest = async (req, res) => {
 
       return sendSuccess(res, {
         message: `Đã chấp nhận lời mời kết bạn từ ${senderUser?.name || 'người dùng'}!`,
-        data: { actionStatus: 'accepted', friend: senderUser, isFriend: true },
+        data: { actionStatus: 'accepted', friend: safeFriendDto, isFriend: true },
       });
     } else {
       // Từ chối
@@ -346,7 +371,10 @@ export const respondToFriendRequest = async (req, res) => {
       if (checkDbReady()) {
         try {
           if (mongoose.isValidObjectId(id)) {
-            await Notification.findByIdAndUpdate(id, { actionStatus: 'declined', isRead: true });
+            await Notification.findOneAndUpdate(
+              { _id: id, recipient: currentUserId },
+              { actionStatus: 'declined', isRead: true }
+            );
           }
           await Notification.updateMany(
             { recipient: currentUserId, 'sender._id': senderId, type: 'friend_request' },
@@ -360,13 +388,6 @@ export const respondToFriendRequest = async (req, res) => {
       return sendSuccess(res, {
         message: `Đã từ chối lời mời kết bạn từ ${senderUser?.name || 'người dùng'}.`,
         data: { actionStatus: 'declined', isFriend: false },
-      });
-
-      saveStore(store);
-
-      return sendSuccess(res, {
-        message: 'Đã từ chối lời mời kết bạn',
-        data: { actionStatus: 'declined' },
       });
     }
   } catch (error) {

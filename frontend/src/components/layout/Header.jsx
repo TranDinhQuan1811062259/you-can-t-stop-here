@@ -1544,13 +1544,13 @@ export const Header = () => {
                       src={
                         user?.avatar && !user?.avatar.includes('google_avatar') && !user?.avatar.includes('man.jpg')
                           ? user.avatar
-                          : ((user?.role === 'admin' || user?.email === 'anthonyq012025@gmail.com')
+                          : (user?.role === 'admin'
                               ? '/uploads/1793903034671-886587470_122145020103357128_3735488146127846733_n.jpg'
                               : DEFAULT_EMPTY_AVATAR)
                       }
                       alt={user?.name}
                       onError={(e) => {
-                        e.target.src = (user?.role === 'admin' || user?.email === 'anthonyq012025@gmail.com')
+                        e.target.src = user?.role === 'admin'
                           ? '/uploads/1793903034671-886587470_122145020103357128_3735488146127846733_n.jpg'
                           : DEFAULT_EMPTY_AVATAR;
                       }}

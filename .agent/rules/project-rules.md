@@ -134,6 +134,29 @@ Bất kỳ AI Agent nào (Planner, Builder, Reviewer, UI-Polish, Audio-Engineer,
 
 ---
 
+## 🔒 2B. Data Privacy & Anti-Excessive-Data-Exposure Rules (Bộ Luật Cứng Chống Lộ Dữ Liệu)
+
+Mọi tính năng mới, bản vá hoặc đợt kiểm toán trên bất kỳ dự án nào kế thừa cấu hình `.agent/` bắt buộc tuân thủ 4 nguyên tắc không ngoại lệ sau:
+
+1. **Strict DTO / Whitelist Response (Backend)**:
+   - ❌ Cấm trả nguyên document Mongoose (`res.json(user)`) hoặc dùng `.populate('author')` / `.populate('user')` thả rông không chỉ định danh sách trường tường minh.
+   - Mọi trường nhạy cảm trong Mongoose Schema (`password`, `refreshToken`, `otp`, `otpHash`, `otpCode`, `otpExpires`, `otpAttempts`, `otpLastSentAt`, `otpPurpose`, `otpTargetEmail`, `pinHash`, `pinFailedAttempts`, `pinLockedUntil`, `resetToken`, `verificationCode`, `securityQuestions.answerHash`, `googleId`, `providerId`...) **bắt buộc đặt `select: false`**. Chỉ `.select('+...')` cục bộ ở bước xác thực cần dùng.
+   - Chuẩn hóa dữ liệu đầu ra bằng danh sách chọn lọc tường minh (**Whitelist / DTO tách biệt rõ giữa `toPublicUser` / `sanitizePublicUserForResponse` cho API công khai và `toSelfUser` / `sanitizeUserForResponse` cho chính chủ tài khoản**).
+   - Các API công khai (feed bài viết, story, comment, danh sách công khai, hồ sơ thành viên khác) tuyệt đối **không trả** `email`, `phone`, `password`, token, `securityQuestions`, trạng thái 2FA/PIN, hay thông tin riêng tư của người khác; trước khi cắt trường ở Backend phải đối chiếu Frontend để bảo đảm 0 hồi quy hiển thị/phân quyền.
+
+2. **Chống IDOR & Stateless Backend**:
+   - Mọi thao tác đọc/sửa/xóa tài nguyên riêng tư (hội thoại, tin nhắn, thông báo, hộp thời gian, bài viết, story, bình luận, hồ sơ) bắt buộc xác thực quyền sở hữu/tham gia dựa trên `req.user._id` từ token đã verify ở Backend; **cấm tin vào `userId` gửi từ body/query/params** hoặc chỉ kiểm tra theo tên hiển thị (`author`).
+   - ❌ Cấm lưu cache, lịch sử hội thoại, hay trạng thái riêng của từng user vào biến toàn cục cấp module trên server Node.js để tránh rò rỉ chéo dữ liệu giữa các phiên.
+
+3. **Sạch Client & Sạch AI Payload**:
+   - Không để sót `console.log` in object tài khoản, token, email hoặc dữ liệu nhạy cảm trên Frontend; chỉ lưu dữ liệu tối thiểu cần thiết vào `localStorage`/`sessionStorage`.
+   - Khi gọi API AI bên thứ 3 (như Gemini), chỉ gửi nội dung hội thoại và ngữ cảnh tối thiểu; tuyệt đối **không đính kèm `email`, SĐT, token, mật khẩu hay thông tin định danh cá nhân (PII)** vào prompt/payload hoặc error log (và phải redact key/secret trước khi ghi log).
+
+4. **Cổng Audit Bắt Buộc Trước Commit**:
+   - Trước mỗi lần `git commit`, bắt buộc quét kiểm tra toàn bộ các dòng `.populate(`, `res.json(`, `sendSuccess(`, `localStorage`, `console.log` và payload gửi AI trên các file có thay đổi.
+
+---
+
 ## 🚀 3. Danh Mục Các Lệnh Workflow Trong Repo (`.agent/workflows/`)
 
 | Lệnh | Workflow File | Vai trò chuyên trách | Khi nào sử dụng |

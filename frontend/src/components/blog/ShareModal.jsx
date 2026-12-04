@@ -87,8 +87,8 @@ export const ShareModal = ({ isOpen, onClose, post, onShareSuccess }) => {
           url: postUrl,
         });
         notifyServerShared();
-      } catch (err) {
-        console.log('Chia sẻ bị hủy hoặc không hỗ trợ');
+      } catch {
+        // Người dùng hủy hộp thoại chia sẻ gốc của trình duyệt
       }
     }
   };

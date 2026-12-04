@@ -14,6 +14,7 @@ const otpVerificationSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      select: false,
     },
     purpose: {
       type: String,
@@ -44,6 +45,7 @@ const otpVerificationSchema = new mongoose.Schema(
     pendingPasswordHash: {
       type: String,
       default: '',
+      select: false,
     },
     pendingJobTitle: {
       type: String,

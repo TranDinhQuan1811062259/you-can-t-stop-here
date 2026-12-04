@@ -61,7 +61,8 @@ Tài liệu này quy định tiêu chuẩn kiểm toán bắt buộc cho dự á
   - Tuân thủ tuyệt đối Rules of Hooks: không bao giờ `return null` hoặc rẽ nhánh early-return **trước** các lời gọi `useState`, `useRef`, `useMemo`, `useCallback`, `useEffect`.
   - Không vi phạm `no-use-before-define` (không tham chiếu biến/handler trước khi khai báo); đầy đủ dependency arrays và cleanup function (`clearTimeout`, `clearInterval`, `cancelAnimationFrame`, `removeEventListener`).
 - **Cổng kiểm định trước khi `git commit` / `git push`**:
+  - Quét bảo mật chống lộ dữ liệu (**Data Privacy & Anti-Excessive-Data-Exposure Gate**) trên các file có thay đổi: kiểm tra mọi `.populate(`, `res.json(`, `sendSuccess(`, `localStorage`, `console.log` và payload gửi AI (không trả thừa PII/`email`/`phone`/`securityQuestions` ở API công khai, không sót log object tài khoản/token, không lưu bí mật ở Client/biến toàn cục RAM user-specific).
   - Chạy tuần tự tại thư mục `frontend/`:
     1. `cd frontend && npm run lint` -> **0 errors**
     2. `cd frontend && npm run build` -> **0 errors**
-  - Chỉ được phép `git add`, `git commit`, `git push` sau khi cả `lint` và `build` đều trả về exit code `0`.
+  - Chỉ được phép `git add`, `git commit`, `git push` sau khi cả cổng bảo mật lẫn `lint` và `build` đều đạt `0` lỗi.

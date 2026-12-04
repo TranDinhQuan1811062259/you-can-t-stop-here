@@ -24,6 +24,7 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: false,
+      select: false,
       minlength: [6, 'Mật khẩu phải có ít nhất 6 ký tự'],
     },
     hasPassword: {
@@ -49,47 +50,57 @@ const userSchema = new mongoose.Schema(
     otpHash: {
       type: String,
       default: null,
+      select: false,
     },
     otpCode: {
       type: String,
       default: null,
+      select: false,
     },
     otpExpires: {
       type: Date,
       default: null,
+      select: false,
     },
     otpAttempts: {
       type: Number,
       default: 0,
       min: 0,
+      select: false,
     },
     otpLastSentAt: {
       type: Date,
       default: null,
+      select: false,
     },
     otpPurpose: {
       type: String,
       enum: ['register', 'login', 'login_2fa', 'reset_password', null],
       default: null,
+      select: false,
     },
     otpTargetEmail: {
       type: String,
       default: null,
       lowercase: true,
       trim: true,
+      select: false,
     },
     pinHash: {
       type: String,
       default: null,
+      select: false,
     },
     pinFailedAttempts: {
       type: Number,
       default: 0,
       min: 0,
+      select: false,
     },
     pinLockedUntil: {
       type: Date,
       default: null,
+      select: false,
     },
     twoFactorEnabled: {
       type: Boolean,
@@ -111,6 +122,7 @@ const userSchema = new mongoose.Schema(
           answerHash: {
             type: String,
             required: true,
+            select: false,
           },
         },
       ],
@@ -132,10 +144,12 @@ const userSchema = new mongoose.Schema(
     googleId: {
       type: String,
       sparse: true,
+      select: false,
     },
     providerId: {
       type: String,
       default: '',
+      select: false,
     },
     jobTitle: {
       type: String,

@@ -491,7 +491,13 @@ export const updateProfile = async (req, res) => {
       await Post.updateMany({ user: user._id }, { $set: { author: user.name } }).catch(() => {});
     }
 
-    const sanitizedUser = sanitizeUserForResponse(user);
+    let hasPin = Boolean(user.pinHash);
+    if (!hasPin && user._id && isDbConnected) {
+      const pinExists = await User.exists({ _id: user._id, pinHash: { $nin: [null, ''] } }).catch(() => null);
+      hasPin = Boolean(pinExists);
+    }
+
+    const sanitizedUser = sanitizeUserForResponse(user, { hasPin });
 
     return res.status(200).json({
       success: true,

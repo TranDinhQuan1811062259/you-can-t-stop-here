@@ -13,33 +13,56 @@ import {
   emitChatEventToUser,
 } from '../utils/chat-sse-manager.js';
 
+const sanitizeLastMessage = (lastMessage) => {
+  if (!lastMessage || typeof lastMessage !== 'object') return lastMessage || null;
+  const sender = lastMessage.sender;
+  const safeSender =
+    sender && typeof sender === 'object'
+      ? {
+          _id: sender._id || sender.id,
+          name: sender.name || 'Người dùng',
+          avatar: sender.avatar || '',
+        }
+      : sender;
+  return {
+    ...lastMessage,
+    sender: safeSender,
+  };
+};
+
+const isConversationParticipant = (conv, userId) => {
+  if (!conv || !userId || !Array.isArray(conv.participants)) return false;
+  const cleanUserId = String(userId);
+  return conv.participants.some((p) => String(p?._id || p?.id || p) === cleanUserId);
+};
+
 /**
- * Helper: Tìm thông tin người dùng từ persistent store hoặc MongoDB Atlas
+ * Helper: Tìm thông tin người dùng từ persistent store hoặc MongoDB Atlas (Projection an toàn, không lộ email/PII)
  */
 export const findUserAnywhere = async (userId) => {
   if (!userId) return null;
   const idStr = (userId._id || userId.id || userId).toString().trim();
   const store = loadStore();
 
-  // 1. Tìm trong store.users theo _id, id, email hoặc họ tên
+  // 1. Tìm trong store.users theo _id, id hoặc họ tên
   let found = (store.users || []).find(
     (u) =>
       (u._id && u._id.toString() === idStr) ||
       (u.id && u.id.toString() === idStr) ||
-      (u.email && u.email.toLowerCase() === idStr.toLowerCase()) ||
       (u.name && u.name.trim().toLowerCase() === idStr.toLowerCase())
   );
 
-  // 2. Tìm trong MongoDB nếu là ObjectId hợp lệ và DB đã sẵn sàng
+  // 2. Tìm trong MongoDB nếu là ObjectId hợp lệ và DB đã sẵn sàng (chỉ lấy trường công khai/chat cần thiết)
   if (!found && checkDbReady() && mongoose.isValidObjectId(idStr)) {
     try {
-      const dbUser = await User.findById(idStr).lean();
+      const dbUser = await User.findById(idStr)
+        .select('name avatar jobTitle role friends chatStatus lastActiveAt bio')
+        .lean();
       if (dbUser) {
         found = {
           _id: dbUser._id.toString(),
           id: dbUser._id.toString(),
           name: dbUser.name,
-          email: dbUser.email,
           avatar: dbUser.avatar || '',
           jobTitle: dbUser.jobTitle || 'Thành viên',
           role: dbUser.role || 'user',
@@ -52,13 +75,12 @@ export const findUserAnywhere = async (userId) => {
     } catch (_) {}
   }
 
-  // 3. Chuẩn hóa dữ liệu trả về
+  // 3. Chuẩn hóa dữ liệu trả về (Strict Whitelist - không kèm email/phone/credentials)
   if (found) {
     return {
       _id: (found._id || found.id || idStr).toString(),
       id: (found._id || found.id || idStr).toString(),
       name: found.name || 'Người dùng',
-      email: found.email || '',
       avatar: found.avatar || '',
       jobTitle: found.jobTitle || 'Thành viên',
       role: found.role || 'user',
@@ -160,7 +182,7 @@ export const getConversations = async (req, res) => {
             lastActiveAt: otherUserObj.lastActiveAt,
             isFriend,
           },
-          lastMessage: c.lastMessage || null,
+          lastMessage: sanitizeLastMessage(c.lastMessage),
           totalMessagesCount: c.totalMessagesCount || 0,
           status: c.status || 'accepted',
           isStranger: isFriend ? false : Boolean(c.isStranger),
@@ -325,6 +347,13 @@ export const getMessages = async (req, res) => {
       try {
         const dbConv = await Conversation.findById(conversationId).lean();
         if (dbConv) {
+          if (!isConversationParticipant(dbConv, currentUserId)) {
+            return sendError(res, {
+              message: 'Bạn không có quyền xem cuộc trò chuyện này.',
+              status: 403,
+            });
+          }
+
           if (!conv) {
             conv = {
               _id: dbConv._id.toString(),
@@ -352,7 +381,7 @@ export const getMessages = async (req, res) => {
             { isRead: true }
           );
 
-          // Đồng bộ vào persistent store
+          // Đồng bộ vào persistent store (chỉ lưu _id, name, avatar — không kèm email)
           dbMessages.forEach((dbm) => {
             const mId = dbm._id.toString();
             const existingIdx = store.messages.findIndex((m) => m._id === mId);
@@ -362,13 +391,11 @@ export const getMessages = async (req, res) => {
               sender: {
                 _id: dbm.sender?._id?.toString() || dbm.sender?.toString(),
                 name: dbm.sender?.name || 'Người dùng',
-                email: dbm.sender?.email || '',
                 avatar: dbm.sender?.avatar || '',
               },
               receiver: {
                 _id: dbm.receiver?._id?.toString() || dbm.receiver?.toString(),
                 name: dbm.receiver?.name || 'Người nhận',
-                email: dbm.receiver?.email || '',
                 avatar: dbm.receiver?.avatar || '',
               },
               content: dbm.content,
@@ -387,8 +414,26 @@ export const getMessages = async (req, res) => {
       }
     }
 
-    // Lọc tin nhắn của cuộc trò chuyện trong persistent store
-    let msgs = store.messages.filter((m) => m.conversation === conversationId);
+    if (!conv) {
+      return sendError(res, { message: 'Không tìm thấy cuộc trò chuyện.', status: 404 });
+    }
+
+    if (!isConversationParticipant(conv, currentUserId)) {
+      return sendError(res, { message: 'Bạn không có quyền truy cập cuộc trò chuyện này.', status: 403 });
+    }
+
+    // Lọc tin nhắn của cuộc trò chuyện trong persistent store (chuẩn hóa bỏ email cũ nếu có)
+    let msgs = store.messages
+      .filter((m) => m.conversation === conversationId)
+      .map((m) => ({
+        ...m,
+        sender: m.sender && typeof m.sender === 'object'
+          ? { _id: m.sender._id, name: m.sender.name || 'Người dùng', avatar: m.sender.avatar || '' }
+          : m.sender,
+        receiver: m.receiver && typeof m.receiver === 'object'
+          ? { _id: m.receiver._id, name: m.receiver.name || 'Người nhận', avatar: m.receiver.avatar || '' }
+          : m.receiver,
+      }));
 
     // Đánh dấu đã đọc trong persistent store
     let updated = false;
@@ -417,7 +462,7 @@ export const getMessages = async (req, res) => {
 
     return sendSuccess(res, {
       data: {
-        conversation: conv,
+        conversation: conv ? { ...conv, lastMessage: sanitizeLastMessage(conv.lastMessage) } : conv,
         messages: msgs,
       },
     });
@@ -457,6 +502,15 @@ export const sendMessage = async (req, res) => {
     let conv = null;
     if (conversationId) {
       conv = store.conversations.find((c) => c._id === conversationId);
+      if (conv && !isConversationParticipant(conv, currentUserId)) {
+        return sendError(res, { message: 'Bạn không có quyền gửi tin nhắn vào cuộc trò chuyện này.', status: 403 });
+      }
+      if (!conv && checkDbReady() && mongoose.isValidObjectId(conversationId)) {
+        const existingDbConv = await Conversation.findById(conversationId).select('participants').lean().catch(() => null);
+        if (existingDbConv && !isConversationParticipant(existingDbConv, currentUserId)) {
+          return sendError(res, { message: 'Bạn không có quyền gửi tin nhắn vào cuộc trò chuyện này.', status: 403 });
+        }
+      }
     }
 
     if (!targetUserId && conv && Array.isArray(conv.participants)) {
@@ -561,20 +615,18 @@ export const sendMessage = async (req, res) => {
       }
     }
 
-    // Tạo đối tượng tin nhắn chuẩn hóa
+    // Tạo đối tượng tin nhắn chuẩn hóa (không lưu/trả email người dùng)
     const newMsg = {
       _id: mongoMsgId || `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       conversation: convId,
       sender: {
         _id: currentUserId,
         name: currentUser.name || 'Người dùng',
-        email: currentUser.email || '',
         avatar: currentUser.avatar || '',
       },
       receiver: {
         _id: targetUserId,
         name: targetUser?.name || 'Người nhận',
-        email: targetUser?.email || '',
         avatar: targetUser?.avatar || '',
       },
       content: cleanContent,
@@ -647,8 +699,24 @@ export const sendMessage = async (req, res) => {
 export const acceptConversation = async (req, res) => {
   try {
     const { conversationId } = req.params;
+    const currentUserId = (req.user._id || req.user.id).toString();
+    const store = loadStore();
+    const conv = (store.conversations || []).find((c) => c._id === conversationId);
 
+    let dbConv = null;
     if (checkDbReady() && mongoose.isValidObjectId(conversationId)) {
+      dbConv = await Conversation.findById(conversationId).lean().catch(() => null);
+    }
+
+    const targetConv = dbConv || conv;
+    if (!targetConv) {
+      return sendError(res, { message: 'Không tìm thấy cuộc trò chuyện.', status: 404 });
+    }
+    if (!isConversationParticipant(targetConv, currentUserId)) {
+      return sendError(res, { message: 'Bạn không có quyền chấp nhận cuộc trò chuyện này.', status: 403 });
+    }
+
+    if (dbConv && checkDbReady()) {
       try {
         await Conversation.findByIdAndUpdate(conversationId, {
           status: 'accepted',
@@ -657,17 +725,14 @@ export const acceptConversation = async (req, res) => {
       } catch (_) {}
     }
 
-    const store = loadStore();
-    const conv = (store.conversations || []).find((c) => c._id === conversationId);
     if (conv) {
       conv.status = 'accepted';
       conv.isStranger = false;
       saveStore(store);
-      try {
-        const currentUserId = (req.user?._id || req.user?.id || '').toString();
-        if (currentUserId) emitChatEventToUser(currentUserId, 'unread_sync', { conversationId });
-      } catch (_) {}
     }
+    try {
+      if (currentUserId) emitChatEventToUser(currentUserId, 'unread_sync', { conversationId });
+    } catch (_) {}
 
     return sendSuccess(res, {
       message: 'Đã đồng ý nhận tin nhắn từ người này!',
@@ -684,8 +749,24 @@ export const acceptConversation = async (req, res) => {
 export const declineConversation = async (req, res) => {
   try {
     const { conversationId } = req.params;
+    const currentUserId = (req.user._id || req.user.id).toString();
+    const store = loadStore();
+    const conv = (store.conversations || []).find((c) => c._id === conversationId);
 
+    let dbConv = null;
     if (checkDbReady() && mongoose.isValidObjectId(conversationId)) {
+      dbConv = await Conversation.findById(conversationId).lean().catch(() => null);
+    }
+
+    const targetConv = dbConv || conv;
+    if (!targetConv) {
+      return sendError(res, { message: 'Không tìm thấy cuộc trò chuyện.', status: 404 });
+    }
+    if (!isConversationParticipant(targetConv, currentUserId)) {
+      return sendError(res, { message: 'Bạn không có quyền từ chối cuộc trò chuyện này.', status: 403 });
+    }
+
+    if (dbConv && checkDbReady()) {
       try {
         await Conversation.findByIdAndUpdate(conversationId, {
           status: 'rejected',
@@ -693,16 +774,13 @@ export const declineConversation = async (req, res) => {
       } catch (_) {}
     }
 
-    const store = loadStore();
-    const conv = (store.conversations || []).find((c) => c._id === conversationId);
     if (conv) {
       conv.status = 'rejected';
       saveStore(store);
-      try {
-        const currentUserId = (req.user?._id || req.user?.id || '').toString();
-        if (currentUserId) emitChatEventToUser(currentUserId, 'unread_sync', { conversationId });
-      } catch (_) {}
     }
+    try {
+      if (currentUserId) emitChatEventToUser(currentUserId, 'unread_sync', { conversationId });
+    } catch (_) {}
 
     return sendSuccess(res, {
       message: 'Đã bỏ qua yêu cầu trò chuyện này.',

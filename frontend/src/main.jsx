@@ -22,9 +22,7 @@ if ('serviceWorker' in navigator) {
             const installingWorker = registration.installing;
             if (installingWorker) {
               installingWorker.onstatechange = () => {
-                if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                  console.log('⚡ Đã có phiên bản mới của Freedom App!');
-                }
+                // Service worker state updated cleanly
               };
             }
           };

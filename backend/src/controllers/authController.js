@@ -35,6 +35,7 @@ import {
   hashOtpCode,
   verifyOtpHash,
   sanitizeUserForResponse,
+  sanitizePublicUserForResponse,
   sanitizeSafeUrl,
   extractStrictYouTubeId,
   generateTemporaryPassword,
@@ -76,6 +77,9 @@ const clearUserOtpFields = (user) => {
   user.otpTargetEmail = undefined;
 };
 
+const AUTH_INTERNAL_SENSITIVE_FIELDS =
+  '+password +otpHash +otpExpires +otpAttempts +otpLastSentAt +otpPurpose +otpTargetEmail +pinHash +pinFailedAttempts +pinLockedUntil +securityQuestions.answerHash +googleId +providerId';
+
 const findUserByAuthIdentifier = async (parsed, { withProjection = false } = {}) => {
   if (!parsed?.valid) return null;
   const query =
@@ -83,7 +87,11 @@ const findUserByAuthIdentifier = async (parsed, { withProjection = false } = {})
       ? { email: parsed.value }
       : { phone: parsed.value };
   const q = User.findOne(query);
-  if (withProjection) q.select(USER_SAFE_PROJECTION);
+  if (withProjection) {
+    q.select(USER_SAFE_PROJECTION);
+  } else {
+    q.select(AUTH_INTERNAL_SENSITIVE_FIELDS);
+  }
   return q;
 };
 
@@ -206,7 +214,16 @@ const verifyUserStoredOtp = async ({ user, otpCode, expectedPurpose }) => {
 
 const issueAuthSessionPayload = async (user, overrides = {}) => {
   const tokenVersion = user.tokenVersion !== undefined ? user.tokenVersion : 0;
-  const safeUser = sanitizeUserForResponse(user, overrides);
+  let resolvedHasPin = overrides.hasPin;
+  if (resolvedHasPin === undefined) {
+    resolvedHasPin = Boolean(user.pinHash);
+    if (!resolvedHasPin && user._id && isDbConnected) {
+      resolvedHasPin = Boolean(
+        await User.exists({ _id: user._id, pinHash: { $nin: [null, ''] } }).catch(() => null)
+      );
+    }
+  }
+  const safeUser = sanitizeUserForResponse(user, { ...overrides, hasPin: resolvedHasPin });
   const token = await signAccessToken({
     id: user._id,
     role: safeUser.role,
@@ -402,7 +419,7 @@ export const register = async (req, res) => {
     if (finalEmail) lookupOr.push({ email: finalEmail });
     if (finalPhone) lookupOr.push({ phone: finalPhone });
 
-    const matchedUsers = await User.find({ $or: lookupOr });
+    const matchedUsers = await User.find({ $or: lookupOr }).select('+otpLastSentAt +otpTargetEmail');
 
     const verifiedConflict = matchedUsers.find((u) => u.isVerified);
     if (verifiedConflict) {
@@ -1369,7 +1386,7 @@ export const socialLogin = async (req, res) => {
       });
     }
 
-    const existingUserByEmail = await User.findOne({ email: cleanEmail });
+    const existingUserByEmail = await User.findOne({ email: cleanEmail }).select('+providerId');
     if (existingUserByEmail?.status === 'banned') {
       return sendError(res, {
         message: 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
@@ -1433,7 +1450,7 @@ export const socialLogin = async (req, res) => {
 
     let user = existingUserByEmail;
     if (!user && providerId) {
-      user = await User.findOne({ providerId, authProvider: cleanProvider });
+      user = await User.findOne({ providerId, authProvider: cleanProvider }).select('+providerId');
     }
 
     let isNewUser = false;
@@ -1449,7 +1466,9 @@ export const socialLogin = async (req, res) => {
       const otpRecord = await OtpVerification.findOne({
         email: cleanEmail,
         purpose: 'register',
-      }).sort({ createdAt: -1 });
+      })
+        .select('+otp')
+        .sort({ createdAt: -1 });
 
       if (!otpRecord || Date.now() > new Date(otpRecord.expiresAt).getTime()) {
         return sendError(res, {
@@ -1578,7 +1597,7 @@ export const updateProfile = async (req, res) => {
       return sendError(res, { message: 'Phiên đăng nhập không hợp lệ.', status: 401 });
     }
 
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('+password +pinHash');
     if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản người dùng trong hệ thống.', status: 404 });
     }
@@ -1862,10 +1881,7 @@ export const getUserProfile = async (req, res) => {
     } else if (id) {
       const decodedName = decodeURIComponent(id).trim();
       targetUser = await User.findOne({
-        $or: [
-          { email: decodedName.toLowerCase() },
-          { name: new RegExp(`^${decodedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
-        ],
+        name: new RegExp(`^${decodedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
       })
         .select(USER_SAFE_PROJECTION)
         .lean();
@@ -1876,9 +1892,10 @@ export const getUserProfile = async (req, res) => {
     }
 
     const isSelf = Boolean(requesterId && String(targetUser._id) === requesterId);
+    const isAdminViewer = Boolean(req.user?.role === 'admin');
     const friendList = Array.isArray(targetUser.friends) ? targetUser.friends.map((fid) => String(fid)) : [];
     const isMutualFriend = Boolean(requesterId && friendList.includes(requesterId));
-    const canViewFriendsPosts = Boolean(isSelf || isMutualFriend || req.user?.role === 'admin');
+    const canViewFriendsPosts = Boolean(isSelf || isMutualFriend || isAdminViewer);
 
     const basePostQuery = {
       $or: [{ user: targetUser._id }, { author: targetUser.name }],
@@ -1911,10 +1928,24 @@ export const getUserProfile = async (req, res) => {
     const totalViews = dbPosts.reduce((sum, p) => sum + (p.views || 0), 0);
     const friendsCount = friendList.length;
 
-    const safeTarget = sanitizeUserForResponse(targetUser);
-    if (!isSelf && req.user?.role !== 'admin') {
-      delete safeTarget.email;
-      delete safeTarget.phone;
+    let safeTarget;
+    if (isSelf) {
+      let selfHasPin = Boolean(targetUser.pinHash);
+      if (!selfHasPin && targetUser._id && isDbConnected) {
+        selfHasPin = Boolean(
+          await User.exists({ _id: targetUser._id, pinHash: { $nin: [null, ''] } }).catch(() => null)
+        );
+      }
+      safeTarget = sanitizeUserForResponse(targetUser, { hasPin: selfHasPin });
+    } else if (isAdminViewer) {
+      safeTarget = {
+        ...sanitizePublicUserForResponse(targetUser),
+        email: targetUser.email || '',
+        phone: targetUser.phone || '',
+        status: targetUser.status === 'banned' ? 'banned' : 'active',
+      };
+    } else {
+      safeTarget = sanitizePublicUserForResponse(targetUser);
     }
 
     return sendSuccess(res, {
@@ -2136,7 +2167,7 @@ export const handleOAuthCallback = async (req, res) => {
     const cleanEmail = normalizeEmail(profile.email || `${provider}_${profile.id}@social.cantstophere.com`);
     let targetUser = await User.findOne({
       $or: [{ providerId: profile.id, authProvider: provider }, { email: cleanEmail }],
-    });
+    }).select('+providerId');
 
     const adminEmailEnv = getConfiguredAdminEmail();
     const isNewUser = !targetUser;
@@ -2169,7 +2200,7 @@ export const handleOAuthCallback = async (req, res) => {
 
     const sessionPayload = await issueAuthSessionPayload(targetUser);
     return res.redirect(
-      `${clientUrl}/?oauth=success&provider=${provider}&isNewUser=${isNewUser ? '1' : '0'}&token=${sessionPayload.token}&refreshToken=${sessionPayload.refreshToken}&name=${encodeURIComponent(sessionPayload.name)}&email=${encodeURIComponent(sessionPayload.email)}&avatar=${encodeURIComponent(sessionPayload.avatar || '')}`
+      `${clientUrl}/?oauth=success&provider=${provider}&isNewUser=${isNewUser ? '1' : '0'}&token=${sessionPayload.token}&refreshToken=${sessionPayload.refreshToken}`
     );
   } catch (err) {
     console.error(`[OAuth Callback Error] provider: ${provider}`, err);
@@ -2197,7 +2228,11 @@ if (qrCleanupTimer.unref) {
 
 export const generateQrSession = async (req, res) => {
   try {
-    const sessionId = `qr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    if (qrSessionStore.size >= 1000) {
+      const oldestSessionId = qrSessionStore.keys().next().value;
+      if (oldestSessionId) qrSessionStore.delete(oldestSessionId);
+    }
+    const sessionId = `qr_${Date.now()}_${crypto.randomBytes(16).toString('hex')}`;
     const expiresInSeconds = 120;
     const expiresAt = Date.now() + expiresInSeconds * 1000;
 
@@ -2607,7 +2642,7 @@ export const googleLogin = async (req, res) => {
         googleSub ? { googleId: googleSub } : null,
         { email: cleanEmail },
       ].filter(Boolean),
-    });
+    }).select('+googleId +providerId');
 
     const isNewUser = !user;
 
@@ -2738,7 +2773,7 @@ export const updateSecurityQuestions = async (req, res) => {
       });
     }
 
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('+pinHash');
     if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
     }
@@ -2829,7 +2864,7 @@ export const changePassword = async (req, res) => {
       });
     }
 
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('+password');
     if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
     }
@@ -3271,7 +3306,7 @@ export const setQuickPin = async (req, res) => {
       });
     }
 
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('+password +pinHash');
     if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
     }
@@ -3331,7 +3366,7 @@ export const toggleTwoFactor = async (req, res) => {
       });
     }
 
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('+password +otpPurpose +pinHash');
     if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
     }
@@ -3415,7 +3450,7 @@ export const setAccountPassword = async (req, res) => {
       });
     }
 
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('+otpPurpose');
     if (!user) {
       return sendError(res, { message: 'Không tìm thấy tài khoản.', status: 404 });
     }

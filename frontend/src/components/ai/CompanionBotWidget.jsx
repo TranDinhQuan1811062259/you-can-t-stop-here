@@ -39,6 +39,14 @@ export const CompanionBotWidget = ({
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const panelRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Phát sự kiện trạng thái AI Bot cho IdleMistVeil và điều phối khung chat bạn bè
   useEffect(() => {
@@ -139,6 +147,7 @@ export const CompanionBotWidget = ({
           message: trimmed,
           history: historyPayload,
         });
+        if (!isMountedRef.current) return;
 
         const replyText =
           typeof result?.reply === 'string' && result.reply.trim()
@@ -164,6 +173,7 @@ export const CompanionBotWidget = ({
           },
         ]);
       } catch (err) {
+        if (!isMountedRef.current) return;
         setServiceMode('fallback');
         setMessages((prev) => [
           ...prev,
@@ -193,9 +203,11 @@ export const CompanionBotWidget = ({
           },
         ]);
       } finally {
-        setIsLoading(false);
-        if (inputRef.current) {
-          inputRef.current.focus();
+        if (isMountedRef.current) {
+          setIsLoading(false);
+          if (inputRef.current) {
+            inputRef.current.focus();
+          }
         }
       }
     },

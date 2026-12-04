@@ -41,6 +41,56 @@ const saveStoreCapsules = (capsules) => {
   saveStore(store);
 };
 
+const isCapsuleOwnerOrAdmin = (targetCapsule, req) => {
+  if (!targetCapsule) return false;
+  if (String(targetCapsule._id) === 'capsule_welcome_demo') return true;
+  if (req.user?.role === 'admin') return true;
+
+  const currentUserId = req.user?._id ? String(req.user._id) : '';
+  const guestId = String(req.headers['x-guest-id'] || req.query.guestId || req.body?.guestId || '').trim();
+
+  const capsuleUserId = targetCapsule.user
+    ? String(targetCapsule.user._id || targetCapsule.user)
+    : targetCapsule.userId
+    ? String(targetCapsule.userId)
+    : '';
+  const capsuleGuestId = String(targetCapsule.guestId || '').trim();
+
+  if (currentUserId && capsuleUserId && currentUserId === capsuleUserId) {
+    return true;
+  }
+  if (guestId && capsuleGuestId && guestId === capsuleGuestId) {
+    return true;
+  }
+  return false;
+};
+
+const sanitizeCapsuleForResponse = (cap, canOpen) => {
+  if (!cap) return null;
+  const isOpened = Boolean(cap.isOpened);
+  return {
+    _id: cap._id,
+    userId: cap.user ? String(cap.user._id || cap.user) : cap.userId || null,
+    creatorName: cap.creatorName || 'Tôi của quá khứ',
+    creatorAvatar: cap.creatorAvatar || '',
+    title: cap.title || '',
+    content: canOpen || isOpened ? cap.content : null,
+    mood: cap.mood || 'hopeful',
+    envelopeColor: cap.envelopeColor || 'amber',
+    paperType: cap.paperType || 'kraft',
+    stampType: cap.stampType || 'dandelion',
+    waxColor: cap.waxColor || 'royal_red',
+    musicTheme: cap.musicTheme || 'piano',
+    unlockDate: cap.unlockDate,
+    isOpened,
+    openedAt: cap.openedAt || null,
+    canOpen: Boolean(canOpen),
+    isLocked: !canOpen && !isOpened,
+    hasNotifyEmail: Boolean(cap.notifyEmail),
+    createdAt: cap.createdAt,
+  };
+};
+
 export const timeCapsuleController = {
   // Lấy danh sách hộp thời gian của tôi (dựa trên user id hoặc guestId)
   getMyCapsules: async (req, res) => {
@@ -95,12 +145,7 @@ export const timeCapsuleController = {
           }
         }
 
-        return {
-          ...cap,
-          canOpen,
-          content: canOpen || cap.isOpened ? cap.content : null,
-          isLocked: !canOpen && !cap.isOpened,
-        };
+        return sanitizeCapsuleForResponse(cap, canOpen);
       });
 
       if (hasLocalStoreUpdate) {
@@ -188,8 +233,9 @@ export const timeCapsuleController = {
         }).catch((err) => console.warn('[TimeCapsule] Gửi email xác nhận thất bại:', err.message));
       }
 
+      const createdObj = created?.toObject ? created.toObject() : created || localRecord;
       return sendSuccess(res, {
-        data: created || localRecord,
+        data: sanitizeCapsuleForResponse(createdObj, now >= unlockTime),
         message: '✨ Chiếc hộp thời gian đã được khóa kín và cất giữ an toàn!',
         status: 201,
       });
@@ -218,6 +264,13 @@ export const timeCapsuleController = {
 
       if (!target) {
         return sendError(res, 'Không tìm thấy hộp thời gian', 404);
+      }
+
+      if (!isCapsuleOwnerOrAdmin(target, req)) {
+        return sendError(res, {
+          message: 'Bạn không có quyền mở chiếc hộp thời gian riêng tư này.',
+          status: 403,
+        });
       }
 
       const unlock = new Date(target.unlockDate);
@@ -267,7 +320,7 @@ export const timeCapsuleController = {
 
       const result = target.toObject ? target.toObject() : target;
       return sendSuccess(res, {
-        data: { ...result, isOpened: true, openedAt: now },
+        data: sanitizeCapsuleForResponse({ ...result, isOpened: true, openedAt: now }, true),
         message: '🎉 Đã mở khóa bức thư từ quá khứ!',
       });
     } catch (err) {
@@ -305,22 +358,8 @@ export const timeCapsuleController = {
       }
 
       // 🛡️ BẢO VỆ CHỐNG IDOR: Chỉ chủ sở hữu hoặc Quản trị viên mới được phép xóa
-      const adminEmail = (process.env.ADMIN_EMAIL || 'anthonyq012025@gmail.com').toLowerCase().trim();
-      const isAdmin = req.user?.role === 'admin' || (req.user?.email && req.user.email.toLowerCase().trim() === adminEmail);
-
-      const currentUserId = req.user?._id ? String(req.user._id) : '';
-      const currentUserEmail = (req.user?.email || '').trim().toLowerCase();
-      const guestId = req.headers['x-guest-id'] || req.query.guestId || req.body?.guestId;
-
-      const capsuleUserId = targetCapsule.user ? String(targetCapsule.user._id || targetCapsule.user) : (targetCapsule.userId ? String(targetCapsule.userId) : '');
-      const capsuleEmail = (targetCapsule.notifyEmail || '').trim().toLowerCase();
-      const capsuleGuestId = targetCapsule.guestId || '';
-
-      const isOwner = Boolean(
-        (currentUserId && capsuleUserId && currentUserId === capsuleUserId) ||
-        (currentUserEmail && capsuleEmail && currentUserEmail === capsuleEmail) ||
-        (guestId && capsuleGuestId && guestId === capsuleGuestId)
-      );
+      const isAdmin = req.user?.role === 'admin';
+      const isOwner = isCapsuleOwnerOrAdmin(targetCapsule, req);
 
       if (!isAdmin && !isOwner) {
         return sendError(res, {

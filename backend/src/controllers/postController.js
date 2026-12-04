@@ -1027,7 +1027,10 @@ export const toggleReactionVisibility = async (req, res) => {
     const store = loadStore();
     const post = (store.posts || []).find((p) => String(p._id) === String(id) || p.slug === id);
     if (post) {
-      const isOwner = (post.user && String(post.user._id || post.user) === String(req.user?._id)) || post.author === req.user?.name;
+      const postUserId = post.user ? String(post.user._id || post.user) : '';
+      const isOwner = postUserId
+        ? Boolean(req.user?._id && postUserId === String(req.user._id))
+        : Boolean(req.user?.name && post.author === req.user.name);
       const isAdmin = req.user?.role === 'admin';
       if (!isOwner && !isAdmin) {
         return sendError(res, { message: 'Chỉ tác giả mới có quyền ẩn/hiện số lượng cảm xúc', status: 403 });
@@ -1429,7 +1432,7 @@ export const updatePost = async (req, res) => {
         const mongoQuery = String(id).match(/^[0-9a-fA-F]{24}$/) ? { _id: id } : { slug: id };
         dbPost = await Post.findOne(mongoQuery).populate(
           'user',
-          'name email avatar jobTitle bio socialLinks streakCount role'
+          'name avatar jobTitle bio socialLinks streakCount role'
         );
       } catch (err) {
         console.warn('Lỗi tìm bài viết MongoDB trong updatePost:', err.message);
@@ -2041,7 +2044,10 @@ export const toggleAllowComments = async (req, res) => {
         });
 
         if (post) {
-          const isOwner = (post.user && String(post.user._id || post.user) === String(req.user?._id)) || post.author === req.user?.name;
+          const postUserId = post.user ? String(post.user._id || post.user) : '';
+          const isOwner = postUserId
+            ? Boolean(req.user?._id && postUserId === String(req.user._id))
+            : Boolean(req.user?.name && post.author === req.user.name);
           const isAdmin = req.user?.role === 'admin';
           if (!isOwner && !isAdmin) {
             return sendError(res, { message: 'Chỉ tác giả bài viết hoặc Admin mới có quyền bật/tắt bình luận', status: 403 });
@@ -2073,7 +2079,10 @@ export const toggleAllowComments = async (req, res) => {
     const store = loadStore();
     const post = (store.posts || []).find((p) => String(p._id) === String(id) || p.slug === id);
     if (post) {
-      const isOwner = (post.user && String(post.user._id || post.user) === String(req.user?._id)) || post.author === req.user?.name;
+      const postUserId = post.user ? String(post.user._id || post.user) : '';
+      const isOwner = postUserId
+        ? Boolean(req.user?._id && postUserId === String(req.user._id))
+        : Boolean(req.user?.name && post.author === req.user.name);
       const isAdmin = req.user?.role === 'admin';
       if (!isOwner && !isAdmin) {
         return sendError(res, { message: 'Chỉ tác giả bài viết hoặc Admin mới có quyền bật/tắt bình luận', status: 403 });

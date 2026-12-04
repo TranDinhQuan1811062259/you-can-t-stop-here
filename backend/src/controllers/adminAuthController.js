@@ -275,7 +275,7 @@ export const verifyAdminOtp = async (req, res) => {
       });
     }
 
-    const otpDoc = await OtpVerification.findOne({ email: userEmail, purpose: 'admin_gate' });
+    const otpDoc = await OtpVerification.findOne({ email: userEmail, purpose: 'admin_gate' }).select('+otp');
     if (!otpDoc) {
       return res.status(400).json({
         success: false,
@@ -386,7 +386,7 @@ export const adminLogin = async (req, res) => {
 
     await ensureDbConnected().catch(() => false);
     if (checkDbReady()) {
-      adminUser = await User.findOne({ email: cleanEmail });
+      adminUser = await User.findOne({ email: cleanEmail }).select('+password');
     }
 
     if (!adminUser) {
