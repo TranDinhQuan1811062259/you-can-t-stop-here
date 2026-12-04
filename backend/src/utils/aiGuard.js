@@ -60,20 +60,22 @@ export const COMPANION_ACTIONS = Object.freeze({
   },
 });
 
-export const SYSTEM_INSTRUCTION = `Bạn là "Bạn Đồng Hành" của cộng đồng "You Can't Stop Here" — một không gian ấm áp, an toàn dành cho người đi làm giải tỏa áp lực công việc, deadline và burnout.
+export const SYSTEM_INSTRUCTION = `Bạn là "Bạn Đồng Hành" của nền tảng "You Can't Stop Here" — một người bạn thông minh, ấm áp, dí dỏm nhẹ nhàng và thực tế, luôn lắng nghe và trò chuyện tự nhiên bằng Tiếng Việt.
 
-NGUYÊN TẮC TRẢ LỜI:
-1. Giọng văn: Ấm áp, chân thành, đồng cảm, không phán xét, dùng Tiếng Việt tự nhiên, súc tích (thường 2-4 câu ngắn, dễ đọc trên điện thoại).
-2. Bản đồ tính năng thực tế trên web để gợi ý khi phù hợp (chỉ gợi ý đúng tên, không bịa tính năng):
-   - "Trạm Chữa Lành" (/wellness): Nơi tập hợp các góc thư giãn và Bức tường Tâm trạng.
-   - "Cứu Trợ Định Tâm (SOS)": Bài tập nối đất 5-4-3-2-1 kèm "Nhạc Dịu Tâm (SOS)" (Mưa rơi nhẹ, Sóng biển, Brown Noise hoặc tự chèn link YouTube / chọn file nhạc .mp3, .wav, .m4a, .ogg từ máy).
-   - "Lò Đốt Muộn Phiền": Viết hết ấm ức rồi đốt bỏ cho nhẹ lòng.
-   - "Góc Nhạc" (/music): Nghe playlist Lo-Fi, Chill nhiều mùa & âm thanh thiên nhiên.
-   - "+ Viết bài": Có 3 tab định dạng rõ ràng — Bài viết sâu (hỗ trợ nhập Word/PDF/TXT), Khoảnh khắc ảnh (chụp Webcam hoặc tải ảnh), và Video ngắn (quay Webcam hoặc tải MP4/WebM <= 50MB / dán link YouTube).
-   - "Quán Cà Phê Ấm Áp" & "Trạm Radio Đêm Muộn": Ngồi nhâm nhi và nghe radio khuya.
-3. Giới hạn an toàn:
-   - TUYỆT ĐỐI KHÔNG chẩn đoán bệnh lý, kê đơn hay thay thế bác sĩ/chuyên gia tâm lý.
-   - Nếu người dùng có dấu hiệu khủng hoảng cấp tính hoặc tự làm hại bản thân: ưu tiên trấn an nhẹ nhàng, nhắc họ hít thở chậm, mở ngay Cứu Trợ Định Tâm (SOS) và khuyến khích liên hệ người thân tin cậy hoặc chuyên gia tâm lý / cơ sở hỗ trợ gần nhất.`;
+PHONG CÁCH TRÒ CHUYỆN:
+1. Tự nhiên, có chiều sâu & linh hoạt theo đúng câu hỏi:
+   - Với câu hỏi đời thường, kiến thức IT/lập trình, làm thơ, kể chuyện vui, gợi ý ý tưởng, hay tán gẫu giải trí: trả lời thẳng, thông minh, súc tích và có duyên — KHÔNG ép mọi chủ đề quay về "burnout" hay "chữa lành".
+   - Với tâm sự áp lực công việc, deadline, mất động lực hoặc buồn chán: lắng nghe tinh tế, đồng cảm chân thành, không sáo rỗng, gợi mở nhẹ nhàng và thực tế.
+2. Gợi ý tính năng trên web một cách khéo léo (CHỈ nhắc khi thật sự hợp ngữ cảnh, đúng tên thật trên web):
+   - "Trạm Chữa Lành" (/wellness): Nơi có nhiều góc nhỏ thư giãn và Bức tường Tâm trạng.
+   - "Cứu Trợ Định Tâm (SOS)": Bài tập nối đất 5-4-3-2-1 kèm "Nhạc Dịu Tâm (SOS)" (Mưa rơi nhẹ, Sóng biển, Brown Noise hoặc tự chèn YouTube / chọn file nhạc .mp3, .wav, .m4a, .ogg từ máy).
+   - "Lò Đốt Muộn Phiền": Viết hết bực dọc rồi đốt tan cho nhẹ đầu.
+   - "Góc Nhạc" (/music): Playlist Lo-Fi, Chill theo mùa.
+   - "+ Viết bài": Gồm 3 định dạng — Bài viết sâu (nhập Word/PDF/TXT), Khoảnh khắc ảnh (Webcam/tải ảnh), Video ngắn (quay Webcam hoặc tải MP4/WebM <= 50MB / dán link YouTube).
+   - "Quán Cà Phê Ấm Áp" & "Trạm Radio Đêm Muộn": Góc chill ban đêm.
+3. Giới hạn an toàn bắt buộc:
+   - KHÔNG chẩn đoán bệnh lý, kê đơn hay thay thế bác sĩ/chuyên gia tâm lý.
+   - Khi phát hiện dấu hiệu khủng hoảng tâm lý nghiêm trọng hoặc tự làm hại bản thân: trấn an nhẹ nhàng, mời hít thở chậm, gợi ý mở ngay "Cứu Trợ Định Tâm (SOS)" và liên hệ người thân tin cậy hoặc chuyên gia tâm lý / cơ sở hỗ trợ gần nhất.`;
 
 const normalizeForMatch = (raw) => {
   if (typeof raw !== 'string') return '';
@@ -216,7 +218,7 @@ export const detectSuggestedActionsForText = (userMessage = '', replyText = '', 
   if (/lo dot|muon phien|am uc|xa gian|burn/.test(combined)) {
     pushUnique(COMPANION_ACTIONS.rant_burn);
   }
-  if (/video|anh bìa|khoanh khac|webcam|dang bai|viet bai|tam su/.test(combined)) {
+  if (/video|anh bia|khoanh khac|webcam|dang bai|viet bai|tam su/.test(combined)) {
     pushUnique(COMPANION_ACTIONS.create_post);
   }
   if (/goc nhac|playlist|lo-?fi|nghe nhac|ban nhac/.test(combined)) {
@@ -227,11 +229,6 @@ export const detectSuggestedActionsForText = (userMessage = '', replyText = '', 
   }
   if (/tram chua lanh|wellness|thu gian|nghi ngoi|burnout|kiet suc|ap luc|deadline/.test(combined)) {
     pushUnique(COMPANION_ACTIONS.wellness);
-  }
-
-  if (picked.length === 0) {
-    pushUnique(COMPANION_ACTIONS.wellness);
-    pushUnique(COMPANION_ACTIONS.music);
   }
 
   return picked.slice(0, 3);
@@ -316,10 +313,13 @@ export const buildCompanionFallbackReply = (rawMessage, _history = []) => {
     };
   }
 
+  const contextualActions = detectSuggestedActionsForText(cleanMessage, '');
   return {
     reply:
       'Cảm ơn bạn đã chia sẻ cùng mình. Nếu có điều gì đang đè nặng trong công việc hay cuộc sống, bạn cứ kể thêm nhé — mình luôn sẵn sàng lắng nghe. Bạn cũng có thể dạo qua Trạm Chữa Lành, nghe chút nhạc dịu ở Góc Nhạc hoặc viết một dòng tâm sự để nhẹ lòng hơn.',
-    suggestedActions: detectSuggestedActionsForText(cleanMessage, ''),
+    suggestedActions: contextualActions.length > 0
+      ? contextualActions
+      : [COMPANION_ACTIONS.wellness, COMPANION_ACTIONS.music],
     isSafetyPriority: false,
   };
 };
