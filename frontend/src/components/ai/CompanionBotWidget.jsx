@@ -22,14 +22,33 @@ const INITIAL_WELCOME_MESSAGE = {
 };
 
 export const CompanionBotWidget = ({
+  isOpen: controlledOpen,
+  onOpenChange,
   onOpenCreatePost,
-  hasChatDock = false,
   isAiPlayerActive = false,
 }) => {
   const navigate = useNavigate();
   const { isAuthenticated, openLoginModal } = useAuth();
 
-  const [isOpen, setIsOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? Boolean(controlledOpen) : uncontrolledOpen;
+
+  const setBotOpen = useCallback(
+    (updater) => {
+      if (isControlled) {
+        if (typeof updater === 'function') {
+          onOpenChange?.(Boolean(updater(Boolean(controlledOpen))));
+        } else {
+          onOpenChange?.(Boolean(updater));
+        }
+      } else {
+        setUncontrolledOpen(updater);
+      }
+    },
+    [isControlled, controlledOpen, onOpenChange]
+  );
+
   const [messages, setMessages] = useState([INITIAL_WELCOME_MESSAGE]);
   const [inputText, setInputText] = useState('');
   const [inputError, setInputError] = useState('');
@@ -60,13 +79,13 @@ export const CompanionBotWidget = ({
   // Thu gọn AI Bot khi khung chat bạn bè mở lên để tránh che nhau
   useEffect(() => {
     const handleForceClose = () => {
-      setIsOpen(false);
+      setBotOpen(false);
     };
     window.addEventListener('freedom_close_ai_bot', handleForceClose);
     return () => {
       window.removeEventListener('freedom_close_ai_bot', handleForceClose);
     };
-  }, []);
+  }, [setBotOpen]);
 
   // Cuộn mượt xuống tin nhắn mới nhất
   useEffect(() => {
@@ -81,25 +100,12 @@ export const CompanionBotWidget = ({
     if (!isOpen) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        setIsOpen(false);
+        setBotOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
-
-  const handleToggleOpen = () => {
-    playClickSound();
-    setIsOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        try {
-          window.dispatchEvent(new CustomEvent('freedom_close_assistive_chat'));
-        } catch (_) {}
-      }
-      return next;
-    });
-  };
+  }, [isOpen, setBotOpen]);
 
   const handleResetConversation = () => {
     if (isLoading) return;
@@ -228,7 +234,7 @@ export const CompanionBotWidget = ({
       (document.documentElement?.clientWidth || window.innerWidth) <= 640;
 
     if (action.type === 'modal' && action.target === 'create_post') {
-      if (isNarrowScreen) setIsOpen(false);
+      if (isNarrowScreen) setBotOpen(false);
       if (!isAuthenticated) {
         openLoginModal();
       } else if (onOpenCreatePost) {
@@ -240,55 +246,29 @@ export const CompanionBotWidget = ({
     }
 
     if (action.type === 'event' && action.target) {
-      if (isNarrowScreen) setIsOpen(false);
+      if (isNarrowScreen) setBotOpen(false);
       window.dispatchEvent(new CustomEvent(action.target));
       return;
     }
 
     if (action.type === 'route' && action.target) {
-      if (isNarrowScreen) setIsOpen(false);
+      if (isNarrowScreen) setBotOpen(false);
       navigate(action.target);
     }
   };
 
   const hasUserMessages = messages.some((m) => m.role === 'user');
-  const launcherBottomOffset =
-    (hasChatDock ? 84 : 24) + (isAiPlayerActive ? 92 : 0);
+  const panelBottomOffset = (isAiPlayerActive ? 182 : 84);
 
   return (
     <>
-      {/* Nút kích hoạt AI Bot Đồng Hành ở góc dưới phải, chống đè tuyệt đối */}
-      <button
-        type="button"
-        onClick={handleToggleOpen}
-        className={`companion-bot-launcher ${isOpen ? 'is-open' : ''} ${
-          hasChatDock ? 'above-chat-dock' : ''
-        }`}
-        style={{
-          bottom: `${launcherBottomOffset}px`,
-        }}
-        aria-label={isOpen ? 'Thu gọn Bạn Đồng Hành AI' : 'Mở Bạn Đồng Hành AI'}
-        aria-expanded={isOpen}
-        title="Trò chuyện cùng Bạn Đồng Hành AI"
-      >
-        <span className="companion-bot-launcher-orb" aria-hidden="true">
-          {isOpen ? '✕' : '🤖'}
-        </span>
-        <span className="companion-bot-launcher-label">
-          {isOpen ? 'Thu gọn AI' : 'Bạn Đồng Hành'}
-        </span>
-        <span className="companion-bot-launcher-short" aria-hidden="true">
-          {isOpen ? 'Đóng' : 'AI'}
-        </span>
-      </button>
-
-      {/* Khung Chat Nổi 3D Glassmorphism */}
+      {/* Khung Chat Nổi 3D Glassmorphism (Mở từ nửa trái Split-Pill) */}
       {isOpen && (
         <section
           ref={panelRef}
-          className={`companion-bot-panel ${hasChatDock ? 'above-chat-dock' : ''}`}
+          className="companion-bot-panel above-split-dock"
           style={{
-            bottom: `${launcherBottomOffset + 54}px`,
+            bottom: `${panelBottomOffset}px`,
           }}
           role="dialog"
           aria-modal="false"
@@ -333,7 +313,7 @@ export const CompanionBotWidget = ({
                 className="companion-bot-icon-btn"
                 onClick={() => {
                   playClickSound();
-                  setIsOpen(false);
+                  setBotOpen(false);
                 }}
                 title="Thu gọn"
                 aria-label="Thu gọn khung chat AI"

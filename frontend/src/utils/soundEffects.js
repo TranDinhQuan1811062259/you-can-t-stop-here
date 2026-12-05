@@ -6,7 +6,7 @@ import {
   playNotificationTone,
   stopNotificationTone,
 } from './campfireAudio';
-import { markUserInteracted } from './audio-gesture-guard';
+import { hasUserInteracted, markUserInteracted } from './audio-gesture-guard';
 import { getSharedAudioContext } from './audioCoordinator';
 
 export {

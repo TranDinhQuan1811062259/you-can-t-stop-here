@@ -1,19 +1,16 @@
 /**
  * QUẢN LÝ VỊ TRÍ & HỆ THỐNG CHỐNG VA CHẠM TỰ ĐỘNG (ANTI-COLLISION MANAGER)
- * Cho 4 thành phần nổi đa năng có thể kéo thả di dời tự do (Draggable FABs):
- * 1. Nút Tin Nhắn (AssistiveChatWidget)
- * 2. Nút Viết Tâm Sự (DraggableWritePostButton)
- * 3. Nút Sự Kiện Lễ Hội (FloatingFestiveMascot)
- * 4. Thanh Cài Đặt App (PwaInstallPrompt)
+ * Cho các thành phần nổi đa năng có thể kéo thả di dời tự do (Draggable FABs):
+ * 1. Thanh Split-Pill Bạn Đồng Hành + Tin Nhắn (AssistiveChatWidget)
+ * 2. Nút Sự Kiện Lễ Hội (FloatingFestiveMascot)
+ * 3. Thanh Cài Đặt App (PwaInstallPrompt)
  *
- * Đảm bảo cả 4 nút có thể kéo thả di dời tự do khắp màn hình/các góc,
- * bám sát lề phải & lề trái đều đặn 20px, THẲNG TẮP TRÊN CÙNG MỘT HÀNG DỌC (VERTICAL RAIL),
- * KHÔNG BAO GIỜ bị đẩy lệch zíc-zắc vào trong, KHÔNG BAO GIỜ bị tràn mép / cắt cụt chữ
- * và KHÔNG BAO GIỜ bị đè / che khuất nhau!
+ * Đảm bảo các widget bám sát lề phải & lề trái đều đặn, THẲNG TẮP TRÊN CÙNG MỘT HÀNG DỌC,
+ * KHÔNG BAO GIỜ bị đẩy lệch zíc-zắc vào trong, tràn mép hay đè lên nhau!
  */
 
-// Tự động reset và đồng bộ toạ độ lề phải chuẩn xác, tránh che lấp vùng Hero Banner
-const FAB_ALIGN_VERSION = 'freedom_fab_aligned_v27';
+// Tự động reset và đồng bộ toạ độ khi kích thước Split-Pill cập nhật
+const FAB_ALIGN_VERSION = 'freedom_fab_aligned_v28';
 if (typeof window !== 'undefined') {
   try {
     if (localStorage.getItem(FAB_ALIGN_VERSION) !== 'true') {
@@ -33,19 +30,17 @@ export const isFloatingWidgetEnabled = (type) => {
     if (type === 'mascot') return localStorage.getItem('freedom_optin_festive_mascot') === 'true';
     if (type === 'pet') return localStorage.getItem('freedom_optin_desk_pet') === 'true';
     if (type === 'pwa') return localStorage.getItem('freedom_optin_pwa_pill') === 'true';
-    if (type === 'write') return false;
   } catch (_) {}
   return true;
 };
 
 export const FAB_SIZES = {
-  chat: { width: 118, height: 50 },
-  write: { width: 156, height: 44 },
+  chat: { width: 214, height: 48 },
   mascot: { width: 88, height: 74 },
-  pwa: { width: 136, height: 40 }, // Chuẩn kích thước mini pill mặc định của thanh PWA
+  pwa: { width: 136, height: 40 },
   pref: { width: 52, height: 52 },
   radio: { width: 310, height: 46 },
-  pet: { width: 92, height: 68 }, // Thu gọn nhẹ chiều ngang để bám mép phải an toàn
+  pet: { width: 92, height: 68 },
 };
 
 export const MARGIN_LEFT = 24;
@@ -72,13 +67,13 @@ export const getViewport = () => {
 
 /**
  * Lấy kích thước tương thích linh hoạt theo kích thước màn hình
- * (Trên mobile 320px–640px, nút Viết bài tự co về dạng tròn 48x48px để không che khuất bài viết)
+ * (Trên mobile <= 480px, thanh Split-Pill Bạn Đồng Hành | Tin nhắn tự thu gọn kích thước)
  */
 export const getFabDimensions = (type) => {
   if (typeof window === 'undefined') return FAB_SIZES[type] || { width: 58, height: 58 };
   const { width: vpWidth } = getViewport();
-  if (type === 'write' && vpWidth <= 640) {
-    return { width: 48, height: 48 };
+  if (type === 'chat' && vpWidth <= 480) {
+    return { width: 148, height: 44 };
   }
   return FAB_SIZES[type] || { width: 58, height: 58 };
 };
@@ -90,7 +85,7 @@ export const getFabKey = (type) => {
   if (type === 'pref') return 'freedom_pref_btn_pos';
   if (type === 'radio') return 'freedom_radio_btn_pos';
   if (type === 'pet') return 'freedom_desk_pet_pos';
-  return 'freedom_write_btn_pos';
+  return 'freedom_chat_btn_pos';
 };
 
 /**
@@ -179,27 +174,19 @@ export const getFabPos = (type) => {
   } catch (e) {}
 
   if (!currentPos) {
-    const writeDim = getFabDimensions('write'); // 48x48 trên mobile, 156x44 trên desktop
     const chatDim = getFabDimensions('chat');
     const mascotDim = getFabDimensions('mascot');
     const pwaDim = getFabDimensions('pwa');
     const petDim = getFabDimensions('pet');
 
-    const writeH = writeDim.height;
     const chatH = chatDim.height;
     const mascotH = mascotDim.height;
     const pwaH = pwaDim.height;
     const stackGap = vpHeight < 780 ? 10 : FAB_GAP;
     const safeMinLowerY = Math.max(MARGIN_TOP, Math.round(vpHeight * 0.44));
 
-    if (type === 'write') {
-      // 1. Nút Viết tâm sự mặc định: Nằm ở góc dưới cùng bên phải, cách đáy safeMarginBottom, cách lề phải safeMarginRight
-      currentPos = {
-        x: Math.max(safeMarginLeft, vpWidth - writeDim.width - safeMarginRight),
-        y: Math.max(MARGIN_TOP, vpHeight - writeH - safeMarginBottom),
-      };
-    } else if (type === 'chat') {
-      // Cụm Quick Action (Viết tâm sự + Chat) đặt gọn ở góc dưới bên phải; BackToTopButton xếp ngay phía trên
+    if (type === 'chat') {
+      // Thanh Split-Pill (Bạn Đồng Hành | Tin nhắn) đặt gọn ở góc dưới bên phải
       currentPos = {
         x: Math.max(safeMarginLeft, vpWidth - chatDim.width - safeMarginRight),
         y: Math.max(MARGIN_TOP, vpHeight - chatH - safeMarginBottom),
@@ -227,7 +214,7 @@ export const getFabPos = (type) => {
         ),
       };
     } else if (type === 'pref') {
-      // Cụm Tiện ích Ngày/Đêm & Âm thanh mặc định: Góc dưới cùng bên trái, cách lề trái safeMarginLeft, cách đáy safeMarginBottom
+      // Cụm Tiện ích Ngày/Đêm & Âm thanh mặc định: Góc dưới cùng bên trái
       currentPos = {
         x: safeMarginLeft,
         y: Math.max(MARGIN_TOP, vpHeight - 52 - safeMarginBottom),
@@ -240,8 +227,8 @@ export const getFabPos = (type) => {
       };
     } else {
       currentPos = {
-        x: Math.max(safeMarginLeft, vpWidth - writeDim.width - safeMarginRight),
-        y: Math.max(MARGIN_TOP, vpHeight - writeH - safeMarginBottom),
+        x: Math.max(safeMarginLeft, vpWidth - chatDim.width - safeMarginRight),
+        y: Math.max(MARGIN_TOP, vpHeight - chatH - safeMarginBottom),
       };
     }
   }

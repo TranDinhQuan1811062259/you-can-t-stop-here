@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { chatService } from '../../services/chatService';
 import { formatDate } from '../../utils/formatDate';
 import { LoadingSpinner } from '../common/LoadingSpinner';
+import { playClickSound } from '../../utils/soundEffects';
 import {
   getFabPos,
   saveFabPos,
@@ -27,7 +28,12 @@ const STATUS_OPTIONS = [
   { id: 'offline', label: 'Đang off', icon: '⚪', color: '#94a3b8', desc: 'Ngoại tuyến / Tạm ẩn' },
 ];
 
-export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
+export const AssistiveChatWidget = ({
+  isCompanionOpen = false,
+  onToggleCompanion,
+  onCloseCompanion,
+  isAiPlayerActive = false,
+} = {}) => {
   const {
     isWidgetOpen,
     toggleWidget,
@@ -53,7 +59,7 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
     sseStatus,
   } = useChat();
 
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, openLoginModal } = useAuth();
 
   // Danh sách hội thoại & tin nhắn
   const [conversations, setConversations] = useState([]);
@@ -246,14 +252,12 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
     }
   }, [isWidgetOpen]);
 
-  const handleBtnClick = () => {
-    // Nếu vừa kéo rê nút đi chỗ khác thì không kích hoạt mở/đóng
-    if (hasMovedRef.current) {
-      hasMovedRef.current = false;
-      return;
+  // Đóng chat popup sạch nếu người dùng đăng xuất
+  useEffect(() => {
+    if (!isAuthenticated && isWidgetOpen) {
+      closeWidget();
     }
-    toggleWidget();
-  };
+  }, [isAuthenticated, isWidgetOpen, closeWidget]);
 
   // Lấy dữ liệu hội thoại & danh bạ
   const fetchConversationsData = () => {
@@ -589,10 +593,15 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
   const isLeft = btnPos.x < screenW / 2;
   const isTop = btnPos.y < screenH / 2;
 
-  // Tính toán vị trí cửa sổ chat: Z-index 10050 luôn cao hơn toàn bộ nút nổi (Cài App, Viết tâm sự, Widget)
+  // Tính toán vị trí cửa sổ chat: Z-index 10010 nằm trên dock 9995 nhưng dưới IdleMistVeil (10020) và UpdateToast (10045)
+  const effectiveBtnY = isAiPlayerActive
+    ? Math.max(16, Math.min(btnPos.y, screenH - 178))
+    : btnPos.y;
+  const dockWidth = btnRef.current?.offsetWidth || (screenW <= 480 ? 148 : 214);
+
   const popupStyle = {
     position: 'fixed',
-    zIndex: 10050,
+    zIndex: 10010,
     width: isMobile ? 'calc(100vw - 24px)' : '375px',
     maxHeight: isMobile ? 'calc(100dvh - 90px)' : 'calc(100vh - 100px)',
   };
@@ -600,12 +609,11 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
   if (isMobile) {
     popupStyle.left = '12px';
     popupStyle.right = '12px';
-    popupStyle.bottom = '16px';
+    popupStyle.bottom = isAiPlayerActive ? '176px' : '78px';
     popupStyle.top = 'auto';
   } else {
-    // Chiều ngang: Đặt lệch hẳn sang một bên của nút (nút rộng 58px)
     if (isLeft) {
-      const targetLeft = btnPos.x + 72;
+      const targetLeft = btnPos.x + dockWidth + 14;
       if (targetLeft + 380 > screenW) {
         popupStyle.left = `${Math.max(16, screenW - 390)}px`;
         popupStyle.right = 'auto';
@@ -614,7 +622,7 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
         popupStyle.right = 'auto';
       }
     } else {
-      const targetRight = screenW - btnPos.x + 16;
+      const targetRight = screenW - btnPos.x + 14;
       if (targetRight + 380 > screenW) {
         popupStyle.right = `${Math.max(16, screenW - 390)}px`;
         popupStyle.left = 'auto';
@@ -624,12 +632,11 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
       }
     }
 
-    // Chiều dọc: Căn theo cao độ của nút
     if (isTop) {
-      popupStyle.top = `${Math.min(Math.max(70, btnPos.y), Math.max(70, screenH - 560))}px`;
+      popupStyle.top = `${Math.min(Math.max(70, effectiveBtnY), Math.max(70, screenH - 560))}px`;
       popupStyle.bottom = 'auto';
     } else {
-      popupStyle.bottom = `${Math.min(Math.max(20, screenH - btnPos.y - 58), Math.max(20, screenH - 560))}px`;
+      popupStyle.bottom = `${Math.min(Math.max(20, screenH - effectiveBtnY - 48), Math.max(20, screenH - 560))}px`;
       popupStyle.top = 'auto';
     }
   }
@@ -642,98 +649,126 @@ export const AssistiveChatWidget = ({ onOpenCreatePost } = {}) => {
   return (
     <>
       {/* ======================================================== */}
-      {/* 1. CỤM QUICK ACTION GÓC PHẢI DƯỚI (VIẾT TÂM SỰ + CHAT HỢP NHẤT) */}
+      {/* 1. THANH SPLIT-PILL HỢP NHẤT GÓC PHẢI DƯỚI (BẠN ĐỒNG HÀNH | TIN NHẮN) */}
       {/* ======================================================== */}
       <div
         ref={btnRef}
-        className={`assistive-chat-touch-btn ${onOpenCreatePost && !isWidgetOpen ? 'has-quick-dock' : ''} ${isWidgetOpen ? 'active' : ''} ${isDragging ? 'is-dragging' : ''}`}
+        className={`assistive-chat-touch-btn has-unified-split-dock ${
+          isAuthenticated && isWidgetOpen ? 'has-chat-open' : ''
+        } ${isCompanionOpen ? 'has-ai-open' : ''} ${isDragging ? 'is-dragging' : ''}`}
         style={{
           position: 'fixed',
           left: isDragging ? `${btnPos.x}px` : (!isRightSide ? '24px' : 'auto'),
-          right: isDragging ? 'auto' : (isRightSide ? '32px' : 'auto'),
-          top: `${btnPos.y}px`,
+          right: isDragging ? 'auto' : (isRightSide ? (screenWidth <= 640 ? '12px' : '32px') : 'auto'),
+          top: `${effectiveBtnY}px`,
           bottom: 'auto',
-          cursor: isDragging ? 'grabbing' : 'grab',
+          cursor: isDragging ? 'grabbing' : 'default',
           transition: isDragging
             ? 'none'
             : 'left 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.2s, box-shadow 0.2s',
           touchAction: 'none',
-          background: isWidgetOpen
-            ? 'linear-gradient(135deg, #0f766e 0%, #047857 100%)'
-            : 'linear-gradient(135deg, #0284c7 0%, #0d9488 100%)',
-          color: '#ffffff',
-          border: '2px solid rgba(255, 255, 255, 0.88)',
-          boxShadow: '0 10px 26px rgba(2, 132, 199, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.14)',
         }}
         onMouseDown={handleMouseDown}
         onTouchStart={handleTouchStart}
-        onClick={handleBtnClick}
-        title={isWidgetOpen ? 'Đóng cửa sổ chat' : 'Viết tâm sự & Nhắn tin Freedom (Giữ để kéo di dời)'}
+        role="group"
+        aria-label="Trợ lý Bạn Đồng Hành và Tin nhắn"
       >
-        {onOpenCreatePost && !isWidgetOpen ? (
-          <div className="assistive-dock-row">
-            <button
-              type="button"
-              className="assistive-dock-write-btn"
-              onMouseDown={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
+        <div className="unified-dock-row">
+          <button
+            type="button"
+            className={`unified-dock-half unified-dock-companion-btn ${isCompanionOpen ? 'is-active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hasMovedRef.current) {
+                hasMovedRef.current = false;
+                return;
+              }
+              playClickSound();
+              if (!isCompanionOpen && isWidgetOpen) {
                 closeWidget();
-                onOpenCreatePost();
-              }}
-              title="Viết tâm sự mới"
-              aria-label="Viết tâm sự mới"
-            >
-              <i className="fa-solid fa-feather-pointed" aria-hidden="true"></i>
-              <span>Viết</span>
-            </button>
-            <span className="assistive-dock-divider" aria-hidden="true" />
-            <div className="assistive-touch-inner assistive-dock-chat-slot">
-              <span className="assistive-touch-icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', fontSize: '1.22rem' }}>
-                <i className="fa-solid fa-comment-dots"></i>
-              </span>
-              <span
-                className="assistive-my-status-dot"
-                style={{ backgroundColor: currentStatusObj.color }}
-                title={`Trạng thái của bạn: ${currentStatusObj.label}`}
-              />
-              {unreadCount > 0 && (
+              }
+              onToggleCompanion?.();
+            }}
+            aria-expanded={isCompanionOpen}
+            aria-label={isCompanionOpen ? 'Thu gọn Bạn Đồng Hành AI' : 'Mở Bạn Đồng Hành AI'}
+            title="Trò chuyện cùng Bạn Đồng Hành AI"
+          >
+            <span className="unified-dock-ai-orb" aria-hidden="true">
+              {isCompanionOpen ? <i className="fa-solid fa-xmark"></i> : '🤖'}
+            </span>
+            <span className="unified-dock-companion-label">
+              {isCompanionOpen ? 'Thu gọn AI' : 'Bạn Đồng Hành'}
+            </span>
+            <span className="unified-dock-companion-short" aria-hidden="true">
+              {isCompanionOpen ? 'Đóng' : 'Trợ lý AI'}
+            </span>
+          </button>
+
+          <span className="unified-dock-divider" aria-hidden="true" />
+
+          <button
+            type="button"
+            className={`unified-dock-half unified-dock-chat-btn ${
+              isAuthenticated && isWidgetOpen ? 'is-active' : ''
+            }`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hasMovedRef.current) {
+                hasMovedRef.current = false;
+                return;
+              }
+              playClickSound();
+              onCloseCompanion?.();
+              if (!isAuthenticated) {
+                openLoginModal?.();
+                return;
+              }
+              toggleWidget();
+            }}
+            aria-expanded={isAuthenticated && isWidgetOpen}
+            aria-label={
+              !isAuthenticated
+                ? 'Đăng nhập để mở Tin nhắn'
+                : isWidgetOpen
+                ? 'Đóng cửa sổ Tin nhắn'
+                : 'Mở Tin nhắn Freedom'
+            }
+            title={
+              !isAuthenticated
+                ? 'Đăng nhập để nhắn tin với bạn bè'
+                : isWidgetOpen
+                ? 'Đóng cửa sổ tin nhắn'
+                : 'Nhắn tin Freedom (Giữ thanh để kéo di dời)'
+            }
+          >
+            <span className="unified-dock-chat-icon-wrap">
+              <i
+                className={`fa-solid ${
+                  isAuthenticated && isWidgetOpen ? 'fa-xmark' : 'fa-comment-dots'
+                }`}
+                aria-hidden="true"
+              ></i>
+              {isAuthenticated && !isWidgetOpen && (
+                <span
+                  className="assistive-my-status-dot"
+                  style={{ backgroundColor: currentStatusObj.color }}
+                  title={`Trạng thái của bạn: ${currentStatusObj.label}`}
+                />
+              )}
+              {isAuthenticated && !isWidgetOpen && unreadCount > 0 && (
                 <span className="assistive-unread-counter">
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               )}
-            </div>
-          </div>
-        ) : (
-          <div className="assistive-touch-inner">
-            <span className="assistive-touch-icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', fontSize: '1.5rem', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))' }}>
-              {isWidgetOpen ? <i className="fa-solid fa-xmark"></i> : <i className="fa-solid fa-comment-dots"></i>}
             </span>
-
-            {/* Dấu chấm trạng thái của bản thân */}
-            {!isWidgetOpen && (
-              <span
-                className="assistive-my-status-dot"
-                style={{ backgroundColor: currentStatusObj.color }}
-                title={`Trạng thái của bạn: ${currentStatusObj.label}`}
-              />
-            )}
-
-            {/* Huy hiệu đếm số lượng tin nhắn chưa đọc */}
-            {!isWidgetOpen && unreadCount > 0 && (
-              <span className="assistive-unread-counter">
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
-            )}
-          </div>
-        )}
+          </button>
+        </div>
       </div>
 
       {/* ======================================================== */}
-      {/* 2. CỬA SỔ POPUP MINI GỌN GÀNG (TỰ ĐỘNG ĐÓNG KHI BẤM RA NGOÀI) */}
+      {/* 2. CỬA SỔ POPUP MINI GỌN GÀNG (CHỈ HIỂN THỊ KHI ĐÃ ĐĂNG NHẬP) */}
       {/* ======================================================== */}
-      {isWidgetOpen && (
+      {isAuthenticated && isWidgetOpen && (
         <div
           ref={popupRef}
           className="assistive-chat-popup-window"

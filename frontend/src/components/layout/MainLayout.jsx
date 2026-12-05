@@ -52,9 +52,9 @@ export const MainLayout = () => {
   const { user, isAuthenticated } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const isMusicRoute = location.pathname === '/music' || location.pathname.startsWith('/music/');
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCompanionOpen, setIsCompanionOpen] = useState(false);
   const [isThemeScheduleOpen, setIsThemeScheduleOpen] = useState(false);
   const [currentThemeMode, setCurrentThemeMode] = useState(() => getActiveTheme());
   const [themeSchedule, setThemeSchedule] = useState(() => getThemeSchedule());
@@ -730,15 +730,29 @@ export const MainLayout = () => {
         />
       )}
 
-      {/* Quick Action Dock góc phải dưới (Hợp nhất Viết tâm sự + Chat; ẩn nút Viết khi ở Góc Nhạc) */}
-      {isAuthenticated && (
-        <AssistiveChatWidget onOpenCreatePost={isMusicRoute ? undefined : () => setIsCreateOpen(true)} />
-      )}
+      {/* Thanh Split-Pill hợp nhất góc phải dưới: Bạn Đồng Hành AI | Tin Nhắn */}
+      <AssistiveChatWidget
+        isCompanionOpen={isCompanionOpen}
+        onToggleCompanion={() => {
+          setIsCompanionOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              try {
+                window.dispatchEvent(new CustomEvent('freedom_close_assistive_chat'));
+              } catch (_) {}
+            }
+            return next;
+          });
+        }}
+        onCloseCompanion={() => setIsCompanionOpen(false)}
+        isAiPlayerActive={isAiPlayerActive}
+      />
 
-      {/* AI Bot Đồng Hành (Hỗ trợ cả khách và thành viên, tự xếp tầng gọn gàng phía trên Quick Dock) */}
+      {/* Hộp thoại AI Bạn Đồng Hành (Kích hoạt từ nửa trái Split-Pill) */}
       <CompanionBotWidget
+        isOpen={isCompanionOpen}
+        onOpenChange={setIsCompanionOpen}
         onOpenCreatePost={() => setIsCreateOpen(true)}
-        hasChatDock={isAuthenticated}
         isAiPlayerActive={isAiPlayerActive}
       />
 
@@ -750,7 +764,7 @@ export const MainLayout = () => {
 
       {/* Nút Cuộn Nhanh Lên Đầu Trang (Back to Top) */}
       <BackToTopButton
-        hasChatDock={isAuthenticated}
+        hasChatDock={true}
         isAiPlayerActive={isAiPlayerActive}
       />
 
