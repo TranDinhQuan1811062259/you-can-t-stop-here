@@ -86,13 +86,14 @@ export const MusicPage = () => {
       )}
 
       <div className="music-page-container">
-        {/* Header trang gọn gàng + Dải Tab Chủ Đề 1 hàng ngang ngay dưới Banner */}
+        {/* Banner Hero căn giữa đồng bộ Small Wins + Dải 4 Tab Chủ Đề căn giữa bên dưới */}
         {!isZenMode && (
           <section className="music-hero-section">
             <header className="music-page-header">
               <div className="music-title-group">
                 <span className="music-page-tagline">
-                  <i className="fa-solid fa-headphones"></i> Không Gian Nhạc &amp; Chữa Lành
+                  <i className="fa-solid fa-headphones" aria-hidden="true"></i>
+                  <span>Không gian nhạc &amp; chữa lành</span>
                 </span>
                 <h1 className="music-page-title">
                   {currentTheme.name}: {currentTheme.title}
@@ -110,7 +111,7 @@ export const MusicPage = () => {
                   className="music-back-home-btn"
                   title="Quay về trang chủ"
                 >
-                  <i className="fa-solid fa-arrow-left"></i>
+                  <i className="fa-solid fa-arrow-left" aria-hidden="true"></i>
                   <span>Trang Chủ</span>
                 </Link>
               </div>

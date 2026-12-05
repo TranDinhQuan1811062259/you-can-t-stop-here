@@ -101,13 +101,27 @@ export const MusicPlayerCard = ({
         </div>
       )}
 
-      {/* Spotlight Đĩa Than Mùa Đông (Minimalist Frost Vinyl) */}
+      {/* Nút bật/tắt chế độ tĩnh lặng (Zen Mode) gọn ở góc trên phải */}
+      <button
+        type="button"
+        className={`zen-mode-toggle-btn ${isZenMode ? 'active' : ''}`}
+        onClick={() => {
+          playClickSound();
+          onToggleZenMode();
+        }}
+        title={isZenMode ? 'Thoát chế độ Zen Mode' : 'Bật chế độ Zen Mode (Chỉ đĩa xoay & tuyết rơi)'}
+      >
+        <i className={`fa-solid ${isZenMode ? 'fa-compress' : 'fa-moon'}`}></i>
+        <span>{isZenMode ? 'Thu gọn' : 'Zen'}</span>
+      </button>
+
+      {/* Spotlight Đĩa Than Gọn Đẹp */}
       <div className="music-vinyl-wrapper">
         <div className={`music-vinyl-disc ${isPlaying ? 'spinning' : 'paused'}`}>
           <div className="vinyl-groove groove-1" />
           <div className="vinyl-groove groove-2" />
           <div className="vinyl-groove groove-3" />
-          
+
           <div className="vinyl-center-label">
             <span className="vinyl-theme-icon">{theme?.icon || '❄️'}</span>
             <span className="vinyl-center-hole" />
@@ -116,29 +130,11 @@ export const MusicPlayerCard = ({
 
         {/* Vòng hào quang phát sáng theo nhịp phát */}
         <div className={`vinyl-glow-aura ${isPlaying ? 'active' : ''}`} />
-
-        {/* Nút bật/tắt chế độ tĩnh lặng (Zen Mode) */}
-        <button
-          type="button"
-          className={`zen-mode-toggle-btn ${isZenMode ? 'active' : ''}`}
-          onClick={() => {
-            playClickSound();
-            onToggleZenMode();
-          }}
-          title={isZenMode ? 'Thoát chế độ Zen Mode' : 'Bật chế độ Zen Mode (Chỉ đĩa xoay & tuyết rơi)'}
-        >
-          <i className={`fa-solid ${isZenMode ? 'fa-compress' : 'fa-moon'}`}></i>
-          <span>{isZenMode ? 'Thu gọn' : 'Zen Mode'}</span>
-        </button>
       </div>
 
-      {/* Thông tin bài hát hiện tại */}
+      {/* Thông tin bài hát hiện tại + Nhãn metadata gộp gọn tối đa 1 hàng */}
       <div className="music-meta-info">
         <div className="music-badges-row">
-          <span className="music-badge-pill theme-badge">
-            {theme?.badge || 'Mùa Đông ❄️'}
-          </span>
-
           {/* Nút bật/tắt Dual-Source Audio (Studio WAV Master vs Fast Stream) */}
           <button
             type="button"
@@ -154,8 +150,14 @@ export const MusicPlayerCard = ({
             }
           >
             <i className={`fa-solid ${isWavMaster ? 'fa-gem' : 'fa-bolt'}`}></i>
-            <span>{isWavMaster ? 'Studio WAV Master' : 'Fast Stream 4G'}</span>
+            <span>{isWavMaster ? 'WAV Master' : 'Fast 4G'}</span>
           </button>
+
+          {currentTrack?.mood && (
+            <span className="music-badge-pill mood-badge" title={currentTrack.mood}>
+              {currentTrack.mood}
+            </span>
+          )}
 
           {/* Nút mở Thẻ Tâm Sự Sau Bản Thu */}
           {currentTrack?.storyNote && (
@@ -166,10 +168,10 @@ export const MusicPlayerCard = ({
                 playClickSound();
                 setIsStoryModalOpen(true);
               }}
-              title="Đọc tâm sự mộc mạc của tác giả khi thu âm bản nhạc này"
+              title="Tìm hiểu sâu hơn & đọc tâm sự sau bản thu"
             >
               <i className="fa-solid fa-envelope-open-text"></i>
-              <span>Tâm sự sau bản thu</span>
+              <span>Tâm sự</span>
               <span className="story-pill-dot" />
             </button>
           )}
@@ -185,12 +187,6 @@ export const MusicPlayerCard = ({
               <i className={`fa-${isTrackLiked ? 'solid' : 'regular'} fa-heart`}></i>
               <span>{trackLikesCount > 0 ? `${trackLikesCount} Thích` : 'Thả Tim'}</span>
             </button>
-          )}
-
-          {currentTrack?.mood && (
-            <span className="music-badge-pill mood-badge">
-              {currentTrack.mood}
-            </span>
           )}
         </div>
 

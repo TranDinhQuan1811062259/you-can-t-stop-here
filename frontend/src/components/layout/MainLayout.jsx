@@ -498,161 +498,163 @@ export const MainLayout = () => {
             </span>
           </button>
         ) : (
-          <>
-            <button
-              type="button"
-              className={`quick-pref-btn theme-mode-toggle theme-${currentThemeMode}`}
-              onClick={handleToggleTheme}
-              title={
-                themeSchedule.mode === 'auto'
-                  ? `Đang bật Tự động theo giờ (${themeSchedule.dayStart} - ${themeSchedule.nightStart}). Bấm để chuyển sang chế độ đối lập!`
-                  : currentThemeMode === 'light'
-                  ? 'Đang ở Chế độ Ngày (Ánh vàng ấm). Bấm để chuyển sang Chế độ Đêm 🌙'
-                  : 'Đang ở Chế độ Đêm (Màu tối dịu mắt). Bấm để chuyển sang Chế độ Ngày ☀️'
-              }
-            >
-              <span className="pref-icon">
-                <i
-                  className={`fa-solid ${currentThemeMode === 'light' ? 'fa-sun' : 'fa-moon'}`}
-                  style={{ color: currentThemeMode === 'light' ? 'var(--pastel-amber)' : '#fde047' }}
-                ></i>
-              </span>
-              <span className="pref-label">
-                {currentThemeMode === 'light' ? 'Chế Độ Ngày' : 'Chế Độ Đêm'}
-              </span>
-              <span className="pref-badge">
-                {themeSchedule.mode === 'auto' ? 'Theo giờ' : currentThemeMode === 'light' ? 'Đổi sang Đêm' : 'Đổi sang Ngày'}
-              </span>
-            </button>
-
-            {/* Nút Cài Đặt Khung Giờ Ngày / Đêm */}
-            <button
-              type="button"
-              className={`quick-pref-btn schedule-config-btn ${themeSchedule.mode === 'auto' ? 'is-auto-active' : ''}`}
-              onClick={() => setIsThemeScheduleOpen(true)}
-              title={`Cài đặt tự động đổi Ngày & Đêm theo khung giờ (Hiện tại: ${
-                themeSchedule.mode === 'auto'
-                  ? `Tự động: Sáng ${themeSchedule.dayStart} • Tối ${themeSchedule.nightStart}`
-                  : 'Đang chỉnh thủ công'
-              })`}
-            >
-              <span className="pref-icon">
-                <i className="fa-solid fa-clock" style={{ color: 'var(--pastel-amber)' }}></i>
-              </span>
-              <span className="pref-label">Hẹn Giờ</span>
-              {themeSchedule.mode === 'auto' && (
-                <span className="pref-badge auto-active">
-                  Auto
+          <div className="quick-pref-popover-content">
+            <div className="quick-pref-popover-header">
+              <button
+                type="button"
+                className={`quick-pref-btn theme-mode-toggle theme-${currentThemeMode}`}
+                onClick={handleToggleTheme}
+                title={
+                  themeSchedule.mode === 'auto'
+                    ? `Đang bật Tự động theo giờ (${themeSchedule.dayStart} - ${themeSchedule.nightStart}). Bấm để chuyển sang chế độ đối lập!`
+                    : currentThemeMode === 'light'
+                    ? 'Đang ở Chế độ Ngày (Ánh vàng ấm). Bấm để chuyển sang Chế độ Đêm 🌙'
+                    : 'Đang ở Chế độ Đêm (Màu tối dịu mắt). Bấm để chuyển sang Chế độ Ngày ☀️'
+                }
+              >
+                <span className="pref-icon">
+                  <i className={`fa-solid ${currentThemeMode === 'light' ? 'fa-sun' : 'fa-moon'}`}></i>
                 </span>
-              )}
-            </button>
+                <span className="pref-label">
+                  {currentThemeMode === 'light' ? 'Chế Độ Ngày' : 'Chế Độ Đêm'}
+                </span>
+                <span className="pref-badge">
+                  {themeSchedule.mode === 'auto' ? 'Theo giờ' : currentThemeMode === 'light' ? 'Sang Đêm' : 'Sang Ngày'}
+                </span>
+              </button>
 
-            {/* Nút Âm Thanh */}
-            <button
-              type="button"
-              className={`quick-pref-btn sound-mode-toggle ${soundOn ? 'sound-on' : 'sound-off'}`}
-              onClick={handleToggleSound}
-              title={soundOn ? 'Âm thanh gõ & tương tác: ĐANG BẬT. Bấm để tắt.' : 'Âm thanh: ĐANG TẮT. Bấm để bật.'}
-            >
-              <span className="pref-icon">
-                <i
-                  className={`fa-solid ${soundOn ? 'fa-volume-high' : 'fa-volume-xmark'}`}
-                  style={{ color: soundOn ? 'var(--pastel-sage)' : 'var(--text-faint)' }}
-                ></i>
-              </span>
-              <span className="pref-label">{soundOn ? 'Âm Thanh' : 'Tắt Tiếng'}</span>
-            </button>
+              {/* Nút Thu Gọn Tiện Ích */}
+              <button
+                type="button"
+                className="quick-pref-collapse-btn"
+                onClick={() => handleToggleCollapse(true)}
+                title="Thu nhỏ thanh tiện ích"
+                aria-label="Thu nhỏ"
+              >
+                <i className="fa-solid fa-minus" style={{ fontSize: '0.75rem' }}></i>
+              </button>
+            </div>
 
-            {/* Nút ASMR Phím Cơ */}
-            <button
-              type="button"
-              className={`quick-pref-btn asmr-mode-toggle ${asmrOn ? 'sound-on' : 'sound-off'}`}
-              onClick={() => {
-                const next = !asmrOn;
-                setAsmrOn(next);
-                setAsmrKeyboardEnabled(next);
-                if (next) triggerAsmrKeySound({ key: 'Enter' });
-              }}
-              title={
-                asmrOn
-                  ? `ASMR: ĐANG BẬT (${ASMR_PROFILES[asmrProfile]?.name || 'Phím cơ'}). Bấm để tắt.`
-                  : 'ASMR Bàn phím: ĐANG TẮT. Bấm để bật.'
-              }
-            >
-              <span className="pref-icon">
-                <span style={{ fontSize: '0.9rem' }}>{asmrOn ? (ASMR_PROFILES[asmrProfile]?.icon || '⌨️') : '⌨️'}</span>
-              </span>
-              <span className="pref-label">
-                {asmrOn ? (ASMR_PROFILES[asmrProfile]?.name?.replace('Phím Cơ ', '') || 'ASMR Bật') : 'ASMR'}
-              </span>
-            </button>
+            <div className="quick-pref-divider" aria-hidden="true" />
 
-            {/* Các widget trang trí / thông báo nổi (Mặc định TẮT - Opt-in tại Quick Preferences) */}
-            <button
-              type="button"
-              className={`quick-pref-btn ${showDeskPet ? 'sound-on' : 'sound-off'}`}
-              onClick={() => handleToggleOptInWidget('freedom_optin_desk_pet', setShowDeskPet, showDeskPet)}
-              title="Bật/tắt bé Thú cưng bàn làm việc (Desk Companion Pet)"
-              aria-pressed={showDeskPet}
-            >
-              <span className="pref-icon" aria-hidden="true">🐱</span>
-              <span className="pref-label">{showDeskPet ? 'Thú cưng: Bật' : 'Thú cưng'}</span>
-            </button>
+            <div className="quick-pref-grid" aria-label="Tiện ích nhanh">
+              {/* Nút Cài Đặt Khung Giờ Ngày / Đêm */}
+              <button
+                type="button"
+                className={`quick-pref-btn schedule-config-btn ${themeSchedule.mode === 'auto' ? 'is-auto-active' : ''}`}
+                onClick={() => setIsThemeScheduleOpen(true)}
+                title={`Cài đặt tự động đổi Ngày & Đêm theo khung giờ (Hiện tại: ${
+                  themeSchedule.mode === 'auto'
+                    ? `Tự động: Sáng ${themeSchedule.dayStart} • Tối ${themeSchedule.nightStart}`
+                    : 'Đang chỉnh thủ công'
+                })`}
+              >
+                <span className="pref-icon">
+                  <i className="fa-solid fa-clock"></i>
+                </span>
+                <span className="pref-label">Hẹn Giờ</span>
+                {themeSchedule.mode === 'auto' && (
+                  <span className="pref-badge auto-active">Auto</span>
+                )}
+              </button>
 
-            <button
-              type="button"
-              className={`quick-pref-btn ${showFestiveMascot ? 'sound-on' : 'sound-off'}`}
-              onClick={() => handleToggleOptInWidget('freedom_optin_festive_mascot', setShowFestiveMascot, showFestiveMascot)}
-              title="Bật/tắt linh vật lễ hội góc màn hình"
-              aria-pressed={showFestiveMascot}
-            >
-              <span className="pref-icon" aria-hidden="true">🎊</span>
-              <span className="pref-label">{showFestiveMascot ? 'Linh vật: Bật' : 'Linh vật'}</span>
-            </button>
+              {/* Nút Âm Thanh */}
+              <button
+                type="button"
+                className={`quick-pref-btn sound-mode-toggle ${soundOn ? 'sound-on' : 'sound-off'}`}
+                onClick={handleToggleSound}
+                title={soundOn ? 'Âm thanh gõ & tương tác: ĐANG BẬT. Bấm để tắt.' : 'Âm thanh: ĐANG TẮT. Bấm để bật.'}
+              >
+                <span className="pref-icon">
+                  <i className={`fa-solid ${soundOn ? 'fa-volume-high' : 'fa-volume-xmark'}`}></i>
+                </span>
+                <span className="pref-label">{soundOn ? 'Âm Thanh' : 'Tắt Tiếng'}</span>
+              </button>
 
-            <button
-              type="button"
-              className={`quick-pref-btn ${showPwaBanner ? 'sound-on' : 'sound-off'}`}
-              onClick={() => handleToggleOptInWidget('freedom_optin_pwa_pill', setShowPwaBanner, showPwaBanner)}
-              title="Bật/tắt nút nổi gợi ý cài đặt ứng dụng PWA"
-              aria-pressed={showPwaBanner}
-            >
-              <span className="pref-icon" aria-hidden="true">📲</span>
-              <span className="pref-label">{showPwaBanner ? 'Banner App: Bật' : 'Banner App'}</span>
-            </button>
+              {/* Nút ASMR Phím Cơ */}
+              <button
+                type="button"
+                className={`quick-pref-btn asmr-mode-toggle ${asmrOn ? 'sound-on' : 'sound-off'}`}
+                onClick={() => {
+                  const next = !asmrOn;
+                  setAsmrOn(next);
+                  setAsmrKeyboardEnabled(next);
+                  if (next) triggerAsmrKeySound({ key: 'Enter' });
+                }}
+                title={
+                  asmrOn
+                    ? `ASMR: ĐANG BẬT (${ASMR_PROFILES[asmrProfile]?.name || 'Phím cơ'}). Bấm để tắt.`
+                    : 'ASMR Bàn phím: ĐANG TẮT. Bấm để bật.'
+                }
+              >
+                <span className="pref-icon">
+                  <span style={{ fontSize: '0.9rem' }}>{asmrOn ? (ASMR_PROFILES[asmrProfile]?.icon || '⌨️') : '⌨️'}</span>
+                </span>
+                <span className="pref-label">
+                  {asmrOn ? (ASMR_PROFILES[asmrProfile]?.name?.replace('Phím Cơ ', '') || 'ASMR Bật') : 'ASMR'}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              className={`quick-pref-btn ${idleMistEnabled ? 'sound-on' : 'sound-off'}`}
-              onClick={handleToggleIdleMist}
-              title="Bật/tắt chế độ Phủ sương thư giãn sau 50s không tương tác"
-              aria-pressed={idleMistEnabled}
-            >
-              <span className="pref-icon" aria-hidden="true">🌬️</span>
-              <span className="pref-label">{idleMistEnabled ? 'Phủ sương: Bật' : 'Phủ sương: Tắt'}</span>
-            </button>
+              {/* Thú cưng */}
+              <button
+                type="button"
+                className={`quick-pref-btn ${showDeskPet ? 'sound-on' : 'sound-off'}`}
+                onClick={() => handleToggleOptInWidget('freedom_optin_desk_pet', setShowDeskPet, showDeskPet)}
+                title="Bật/tắt bé Thú cưng bàn làm việc (Desk Companion Pet)"
+                aria-pressed={showDeskPet}
+              >
+                <span className="pref-icon" aria-hidden="true">🐱</span>
+                <span className="pref-label">{showDeskPet ? 'Thú cưng: Bật' : 'Thú cưng'}</span>
+              </button>
 
-            <button
-              type="button"
-              className="quick-pref-btn idle-mist-preview-btn"
-              onClick={handlePreviewIdleMist}
-              title="Xem thử hiệu ứng Phủ sương & Quạt tan ngay lập tức"
-            >
-              <span className="pref-icon" aria-hidden="true">✨</span>
-              <span className="pref-label">Xem thử</span>
-            </button>
+              {/* Linh vật */}
+              <button
+                type="button"
+                className={`quick-pref-btn ${showFestiveMascot ? 'sound-on' : 'sound-off'}`}
+                onClick={() => handleToggleOptInWidget('freedom_optin_festive_mascot', setShowFestiveMascot, showFestiveMascot)}
+                title="Bật/tắt linh vật lễ hội góc màn hình"
+                aria-pressed={showFestiveMascot}
+              >
+                <span className="pref-icon" aria-hidden="true">🎊</span>
+                <span className="pref-label">{showFestiveMascot ? 'Linh vật: Bật' : 'Linh vật'}</span>
+              </button>
 
-            {/* Nút Thu Gọn Tiện Ích */}
-            <button
-              type="button"
-              className="quick-pref-collapse-btn"
-              onClick={() => handleToggleCollapse(true)}
-              title="Thu nhỏ thanh tiện ích"
-              aria-label="Thu nhỏ"
-            >
-              <i className="fa-solid fa-minus" style={{ fontSize: '0.75rem' }}></i>
-            </button>
-          </>
+              {/* Banner App */}
+              <button
+                type="button"
+                className={`quick-pref-btn ${showPwaBanner ? 'sound-on' : 'sound-off'}`}
+                onClick={() => handleToggleOptInWidget('freedom_optin_pwa_pill', setShowPwaBanner, showPwaBanner)}
+                title="Bật/tắt nút nổi gợi ý cài đặt ứng dụng PWA"
+                aria-pressed={showPwaBanner}
+              >
+                <span className="pref-icon" aria-hidden="true">📲</span>
+                <span className="pref-label">{showPwaBanner ? 'Banner: Bật' : 'Banner App'}</span>
+              </button>
+
+              {/* Phủ sương */}
+              <button
+                type="button"
+                className={`quick-pref-btn ${idleMistEnabled ? 'sound-on' : 'sound-off'}`}
+                onClick={handleToggleIdleMist}
+                title="Bật/tắt chế độ Phủ sương thư giãn sau 50s không tương tác"
+                aria-pressed={idleMistEnabled}
+              >
+                <span className="pref-icon" aria-hidden="true">🌬️</span>
+                <span className="pref-label">{idleMistEnabled ? 'Phủ sương: Bật' : 'Phủ sương: Tắt'}</span>
+              </button>
+
+              {/* Xem thử hiệu ứng Phủ sương */}
+              <button
+                type="button"
+                className="quick-pref-btn idle-mist-preview-btn"
+                onClick={handlePreviewIdleMist}
+                title="Xem thử hiệu ứng Phủ sương kính cửa sổ & lau tan màn sương"
+              >
+                <span className="pref-icon" aria-hidden="true">✨</span>
+                <span className="pref-label">Xem thử</span>
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
