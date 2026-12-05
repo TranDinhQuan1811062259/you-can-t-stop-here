@@ -1069,8 +1069,8 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
           }
           finalCover = remoteUrl;
           finalMediaUrls = [remoteUrl];
-          pendingUploadFileRef.current = null;
-          revokeLocalMediaPreview();
+          pendingUploadFileRef.current = { type: '', file: null };
+          setLocalPreview('', '');
           if (isVideoTarget) {
             setVideoUrlInput(remoteUrl);
           } else {
@@ -1955,8 +1955,8 @@ export const CreatePostModal = ({ isOpen, onClose, onPostCreated }) => {
               localStorage.removeItem(OFFLINE_QUEUE_KEY);
               window.dispatchEvent(new Event('freedom_offline_queue_updated'));
             } catch (_) {}
-            pendingUploadFileRef.current = null;
-            revokeLocalMediaPreview();
+            pendingUploadFileRef.current = { type: '', file: null };
+            setLocalPreview('', '');
             setHasRestoredDraft(false);
             window.dispatchEvent(new Event('post_updated'));
             if (onPostCreated) {

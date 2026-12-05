@@ -68,7 +68,7 @@ const extractHashtags = (bioText) => {
 export const UserProfilePage = () => {
   const { userId } = useParams();
   const { user: currentUser, openProfileModal, setIsProfileModalOpen, setIsAuthModalOpen } = useAuth();
-  const { friendsList, handleAddFriend, handleRemoveFriend, openChatWithUser } = useChat();
+  const { friendsList, fetchFriends, handleAddFriend, handleRemoveFriend, openChatWithUser } = useChat();
 
   const warmHit = getWarmCachedUserProfile(userId);
   const [profileData, setProfileData] = useState(() => warmHit?.data || null);
