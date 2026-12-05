@@ -2,6 +2,13 @@ import React, { useState } from 'react';
 import { playClickSound } from '../../utils/soundEffects';
 import { TrackStoryModal } from './TrackStoryModal';
 import { usePersonalHub } from '../../context/PersonalHubContext';
+import { PLAYBACK_MODES, PLAYBACK_MODE_META } from '../../context/MusicContext';
+
+const PLAYBACK_MODE_LIST = [
+  PLAYBACK_MODE_META[PLAYBACK_MODES.AUTO_NEXT],
+  PLAYBACK_MODE_META[PLAYBACK_MODES.REPEAT_ONE],
+  PLAYBACK_MODE_META[PLAYBACK_MODES.PLAY_ONCE],
+];
 
 /**
  * Định dạng số giây thành chuỗi mm:ss
@@ -32,7 +39,7 @@ export const MusicPlayerCard = ({
     duration,
     volume,
     isMuted,
-    loopMode,
+    playbackMode,
     isShuffle,
     isWavMaster,
     togglePlay,
@@ -41,11 +48,12 @@ export const MusicPlayerCard = ({
     seekTo,
     changeVolume,
     toggleMute,
-    cycleLoopMode,
+    setPlaybackMode,
     toggleShuffle,
     toggleAudioQuality,
     dismissAutoplayBlocked,
   } = player;
+  const activePlaybackMode = playbackMode || PLAYBACK_MODES.AUTO_NEXT;
 
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
   const { likedTracks, toggleTrackLike, trackLikesMap } = usePersonalHub();
@@ -75,9 +83,9 @@ export const MusicPlayerCard = ({
           tabIndex={0}
           title="Bấm để bắt đầu nghe nhạc"
         >
-          <span className="alert-sparkle">❄️</span>
+          <span className="alert-sparkle">{theme?.icon || '🎧'}</span>
           <span className="alert-text">
-            Trình duyệt tạm dừng tự phát. <strong>Chạm nhẹ vào đây</strong> để bắt đầu lắng nghe khúc nhạc mùa đông.
+            Trình duyệt tạm dừng tự phát. <strong>Chạm nhẹ vào đây</strong> để bắt đầu lắng nghe giai điệu {theme?.name ? theme.name.toLowerCase() : 'thư giãn'}.
           </span>
           <button type="button" className="alert-btn">
             Bật Nhạc
@@ -231,6 +239,7 @@ export const MusicPlayerCard = ({
             toggleShuffle();
           }}
           title={isShuffle ? 'Tắt phát ngẫu nhiên' : 'Bật phát ngẫu nhiên'}
+          aria-label={isShuffle ? 'Tắt phát ngẫu nhiên' : 'Bật phát ngẫu nhiên'}
         >
           <i className="fa-solid fa-shuffle"></i>
         </button>
@@ -244,6 +253,7 @@ export const MusicPlayerCard = ({
             prevTrack();
           }}
           title="Bài trước"
+          aria-label="Bài trước"
         >
           <i className="fa-solid fa-backward-step"></i>
         </button>
@@ -257,6 +267,7 @@ export const MusicPlayerCard = ({
             togglePlay();
           }}
           title={isPlaying ? 'Tạm dừng (Space)' : 'Phát nhạc (Space)'}
+          aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
         >
           {isLoading ? (
             <i className="fa-solid fa-circle-notch fa-spin"></i>
@@ -276,32 +287,33 @@ export const MusicPlayerCard = ({
             nextTrack();
           }}
           title="Bài kế tiếp"
+          aria-label="Bài kế tiếp"
         >
           <i className="fa-solid fa-forward-step"></i>
         </button>
+      </div>
 
-        {/* Nút chế độ lặp lại (Loop) */}
-        <button
-          type="button"
-          className={`control-btn secondary-btn ${loopMode !== 'none' ? 'active' : ''}`}
-          onClick={() => {
-            playClickSound();
-            cycleLoopMode();
-          }}
-          title={
-            loopMode === 'all'
-              ? 'Đang lặp lại cả danh sách'
-              : loopMode === 'one'
-              ? 'Đang lặp lại bài này'
-              : 'Không lặp lại'
-          }
-        >
-          {loopMode === 'one' ? (
-            <span style={{ fontSize: '0.85rem', fontWeight: 'bold' }}>1🔂</span>
-          ) : (
-            <i className="fa-solid fa-repeat"></i>
-          )}
-        </button>
+      {/* Bộ chọn 3 chế độ phát nhạc đồng bộ */}
+      <div className="music-playback-mode-group" role="group" aria-label="Chế độ phát nhạc">
+        {PLAYBACK_MODE_LIST.map((mode) => {
+          const isSelected = activePlaybackMode === mode.id;
+          return (
+            <button
+              key={mode.id}
+              type="button"
+              className={`playback-mode-pill ${isSelected ? 'is-active' : ''}`}
+              aria-pressed={isSelected}
+              title={mode.description}
+              onClick={() => {
+                playClickSound();
+                setPlaybackMode?.(mode.id);
+              }}
+            >
+              <i className={`fa-solid ${mode.icon}`} aria-hidden="true"></i>
+              <span>{mode.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Thanh chỉnh âm lượng an toàn */}

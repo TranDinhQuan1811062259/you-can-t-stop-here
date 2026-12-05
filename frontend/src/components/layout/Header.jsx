@@ -10,7 +10,7 @@ import { getPlaylistBySlug } from '../../data/playlists';
 import { IdleWeatherText } from '../common/IdleWeatherText';
 import { NotificationDropdown } from './NotificationDropdown';
 import { HeaderAudioVisualizer } from '../common/HeaderAudioVisualizer';
-import { useMusic } from '../../context/MusicContext';
+import { useMusic, PLAYBACK_MODE_META, PLAYBACK_MODES } from '../../context/MusicContext';
 import { usePersonalHub } from '../../context/PersonalHubContext';
 import {
   useCategoryRegistry,
@@ -163,11 +163,17 @@ export const Header = () => {
   const recordingFileInputRef = useRef(null);
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
 
-  // State tự động chuyển bài cho playlist mùa đông (đồng bộ với Loop Mode)
-  const isAutoNext = music.loopMode !== 'none';
+  // Chế độ phát nhạc đồng bộ 3 trạng thái: Phát tiếp | Lặp 1 bài | Hết bài dừng
+  const currentPlaybackMode = music.playbackMode || PLAYBACK_MODES.AUTO_NEXT;
+  const playbackModeMeta = PLAYBACK_MODE_META[currentPlaybackMode] || PLAYBACK_MODE_META[PLAYBACK_MODES.AUTO_NEXT];
+  const isAutoNext = currentPlaybackMode !== PLAYBACK_MODES.PLAY_ONCE;
   const handleToggleAutoNext = () => {
     playClickSound();
-    music.cycleLoopMode();
+    if (music.cyclePlaybackMode) {
+      music.cyclePlaybackMode();
+    } else {
+      music.cycleLoopMode();
+    }
   };
 
   // Định dạng mm:ss cho Mini-Scrubber Header
@@ -1215,13 +1221,13 @@ export const Header = () => {
                             type="button"
                             onClick={handleToggleAutoNext}
                             className={`ambient-auto-next-toggle ${isAutoNext ? 'is-active' : ''}`}
-                            title={isAutoNext ? 'Tự động chuyển bài: Đang BẬT (Hết bài tự chuyển sang bài kế tiếp). Bấm để tắt.' : 'Tự động chuyển bài: Đang TẮT (Hết bài sẽ dừng lại). Bấm để bật.'}
-                            aria-label={isAutoNext ? 'Tự động chuyển bài đang Bật' : 'Tự động chuyển bài đang Tắt'}
+                            title={`${playbackModeMeta.label}: ${playbackModeMeta.description}. Bấm để đổi chế độ.`}
+                            aria-label={`Chế độ phát: ${playbackModeMeta.label}`}
                           >
                             <span className="auto-next-indicator">
-                              <i className={`fa-solid ${isAutoNext ? 'fa-toggle-on' : 'fa-toggle-off'}`}></i>
+                              <i className={`fa-solid ${playbackModeMeta.icon}`}></i>
                             </span>
-                            <span className="auto-next-text">Tự chuyển bài: <strong>{isAutoNext ? 'Bật' : 'Tắt'}</strong></span>
+                            <span className="auto-next-text">Chế độ: <strong>{playbackModeMeta.label}</strong></span>
                           </button>
                         </div>
 

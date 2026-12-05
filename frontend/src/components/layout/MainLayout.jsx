@@ -52,6 +52,7 @@ export const MainLayout = () => {
   const { user, isAuthenticated } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const isMusicRoute = location.pathname === '/music' || location.pathname.startsWith('/music/');
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isThemeScheduleOpen, setIsThemeScheduleOpen] = useState(false);
@@ -727,9 +728,9 @@ export const MainLayout = () => {
         />
       )}
 
-      {/* Quick Action Dock góc phải dưới (Hợp nhất Viết tâm sự + Chat) */}
+      {/* Quick Action Dock góc phải dưới (Hợp nhất Viết tâm sự + Chat; ẩn nút Viết khi ở Góc Nhạc) */}
       {isAuthenticated && (
-        <AssistiveChatWidget onOpenCreatePost={() => setIsCreateOpen(true)} />
+        <AssistiveChatWidget onOpenCreatePost={isMusicRoute ? undefined : () => setIsCreateOpen(true)} />
       )}
 
       {/* AI Bot Đồng Hành (Hỗ trợ cả khách và thành viên, tự xếp tầng gọn gàng phía trên Quick Dock) */}

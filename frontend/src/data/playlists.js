@@ -31,7 +31,7 @@ export const PLAYLIST_THEMES = [
         album: 'Mùa Đông & Nỗi Nhớ',
         src: '/audio/winter/winter-song-1.wav',
         wavSrc: '/audio/winter/winter-song-1.wav',
-        streamUrl: '/audio/winter/winter-song-1.mp3', // Stream nhẹ tối ưu 4G (tự động fallback về wavSrc nếu chưa có)
+        streamUrl: '/audio/winter/winter-song-1.wav',
         badge: 'HQ WAV',
         mood: 'Tĩnh lặng • Sâu lắng',
         suggestedVolume: 0.45,
@@ -49,7 +49,7 @@ Nếu bạn đang ngồi làm việc khuya, chạy deadline hoặc đơn giản 
         album: 'Mùa Đông & Nỗi Nhớ',
         src: '/audio/winter/song-2.wav',
         wavSrc: '/audio/winter/song-2.wav',
-        streamUrl: '/audio/winter/song-2.mp3', // Stream nhẹ tối ưu 4G (tự động fallback về wavSrc nếu chưa có)
+        streamUrl: '/audio/winter/song-2.wav',
         badge: 'HQ WAV',
         mood: 'Ấm áp • Chill Lofi',
         suggestedVolume: 0.45,
@@ -144,69 +144,6 @@ Hy vọng khi nghe bài này, bạn cũng tìm được một chút cảm giác 
         recordedAt: 'Đêm mưa tĩnh mịch • Soundcard direct in',
         storyNote: `Âm hưởng mưa rơi dịu êm hòa cùng tiếng đàn mộc, lý tưởng cho những đêm cần tập trung đọc sách, suy ngẫm hoặc tìm lại sự bình yên sau giờ tan ca.`,
       },
-      {
-        id: 'rain-song-2',
-        title: 'Rain Song 2 (Dòng Sông Nửa Đêm & Yên Ả)',
-        artist: 'Freedom Studio 🎙️',
-        album: 'Mưa Đêm & Cà Phê Ấm',
-        src: '/audio/midnight-river-song.mp4',
-        wavSrc: '/audio/midnight-river-song.mp4',
-        streamUrl: '/audio/midnight-river-song.mp4',
-        badge: 'HQ Master',
-        mood: 'Thư thái • Chữa lành',
-        suggestedVolume: 0.4,
-        recordedAt: 'Góc phòng ấm cúng • Studio session take',
-        storyNote: `Giai điệu chảy trôi nhẹ nhàng như dòng sông đêm, xua tan căng thẳng và mang lại giấc ngủ an lành.`,
-      },
-    ],
-  },
-  {
-    id: 'autumn',
-    slug: 'autumn',
-    name: 'Mùa Thu',
-    title: 'Autumn Nostalgia & Golden Leaves',
-    subtitle: 'Heo may xao xuyến, khoảng lặng hoàng hôn',
-    badge: 'Thu Vàng 🍂',
-    icon: '🍂',
-    accentColor: '#f97316',
-    secondaryColor: '#c2410c',
-    glowColor: 'rgba(249, 115, 22, 0.22)',
-    atmosphere: {
-      type: 'leaves',
-      speed: 0.5,
-      density: 20,
-      vibeText: 'Heo may dịu nhẹ • Lá vàng khẽ bay • Khoảng lặng an yên',
-    },
-    quote: 'Mùa thu nhắc ta rằng đôi khi buông rơi cũng là một nét đẹp bình yên.',
-    tracks: [
-      {
-        id: 'autumn-song-1',
-        title: 'Autumn Song 1 (Heo May & Lá Rơi)',
-        artist: 'Freedom Studio 🎙️',
-        album: 'Thu Vàng & Khoảng Lặng',
-        src: '/audio/winter/song-2.wav',
-        wavSrc: '/audio/winter/song-2.wav',
-        streamUrl: '/audio/winter/song-2.wav',
-        badge: 'Acoustic',
-        mood: 'Hoài niệm • Lắng đọng',
-        suggestedVolume: 0.45,
-        recordedAt: 'Chiều thu vàng êm ả • Home studio take',
-        storyNote: `Giai điệu acoustic guitar mộc mạc lưu giữ những rung động tinh tế của khúc giao mùa thu vàng.`,
-      },
-      {
-        id: 'autumn-song-2',
-        title: 'Autumn Song 2 (Khúc Giao Mùa Chiều Muộn)',
-        artist: 'Freedom Studio 🎙️',
-        album: 'Thu Vàng & Khoảng Lặng',
-        src: '/audio/winter/winter-song-1.wav',
-        wavSrc: '/audio/winter/winter-song-1.wav',
-        streamUrl: '/audio/winter/winter-song-1.wav',
-        badge: 'HQ Master',
-        mood: 'Ấm áp • Nhẹ đầu',
-        suggestedVolume: 0.45,
-        recordedAt: 'Hoàng hôn giao mùa • Soundcard direct in',
-        storyNote: `Khúc dạo nhẹ nhàng giúp bạn thả lỏng đôi vai, hít một hơi thật sâu sau những áp lực của cuộc sống hối hả.`,
-      },
     ],
   },
 ];
@@ -230,6 +167,20 @@ export const FAVORITES_THEME_BASE = {
   },
   quote: 'Âm nhạc lưu giữ những khoảnh khắc mà lời nói không thể diễn tả hết.',
   tracks: [],
+};
+
+export const DEFAULT_PLAYLIST_SLUG = PLAYLIST_THEMES[0].slug;
+
+/**
+ * Kiểm tra slug/ID chủ đề Góc Nhạc có hợp lệ hay không
+ * @param {string} slugOrId
+ * @returns {boolean}
+ */
+export const isValidMusicThemeSlug = (slugOrId) => {
+  if (!slugOrId) return false;
+  const clean = String(slugOrId).toLowerCase().trim();
+  if (clean === 'favorites' || clean === 'liked') return true;
+  return PLAYLIST_THEMES.some((p) => p.slug === clean || p.id === clean);
 };
 
 /**

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useMusic } from '../../context/MusicContext';
+import { useMusic, PLAYBACK_MODE_META, PLAYBACK_MODES } from '../../context/MusicContext';
 import { usePersonalHub } from '../../context/PersonalHubContext';
 import { playStarChimeSound, playWarmthSound, playClickSound } from '../../utils/soundEffects';
 import { resumeAmbientAudioContext } from '../../utils/ambientSoundEngine';
@@ -91,7 +91,7 @@ export const GivingSomeEffortsSection = ({ compact = false, className = '' }) =>
     duration,
     volume,
     isMuted,
-    loopMode,
+    playbackMode,
     isShuffle,
     togglePlay,
     nextTrack,
@@ -100,9 +100,12 @@ export const GivingSomeEffortsSection = ({ compact = false, className = '' }) =>
     seekTo,
     changeVolume,
     toggleMute,
+    cyclePlaybackMode,
     cycleLoopMode,
     toggleShuffle,
   } = useMusic();
+  const currentPlaybackMode = playbackMode || PLAYBACK_MODES.AUTO_NEXT;
+  const playbackMeta = PLAYBACK_MODE_META[currentPlaybackMode] || PLAYBACK_MODE_META[PLAYBACK_MODES.AUTO_NEXT];
 
   // Kiểm tra xem hiện tại có đang phát đúng bài của Giving Some Efforts hay không (khai báo trước khi dùng)
   const isEffortTheme = themeSlug === 'giving-some-efforts';
@@ -640,27 +643,21 @@ export const GivingSomeEffortsSection = ({ compact = false, className = '' }) =>
                   <i className="fa-solid fa-forward-step"></i>
                 </button>
 
-                {/* Nút chế độ lặp lại (Loop) */}
+                {/* Nút chế độ phát (Phát tiếp / Lặp 1 bài / Hết bài dừng) */}
                 <button
                   type="button"
-                  className={`effort-ctrl-btn secondary ${loopMode !== 'none' ? 'is-active' : ''}`}
+                  className={`effort-ctrl-btn secondary ${currentPlaybackMode !== PLAYBACK_MODES.PLAY_ONCE ? 'is-active' : ''}`}
                   onClick={() => {
                     playClickSound();
-                    cycleLoopMode();
+                    (cyclePlaybackMode || cycleLoopMode)();
                   }}
-                  title={
-                    loopMode === 'all'
-                      ? 'Đang lặp lại cả danh sách'
-                      : loopMode === 'one'
-                      ? 'Đang lặp lại bài này'
-                      : 'Không lặp lại'
-                  }
-                  aria-label="Chế độ lặp lại"
+                  title={`${playbackMeta.label}: ${playbackMeta.description}`}
+                  aria-label={`Chế độ phát: ${playbackMeta.label}`}
                 >
-                  {loopMode === 'one' ? (
-                    <span style={{ fontSize: '0.82rem', fontWeight: 800 }}>1🔂</span>
+                  {currentPlaybackMode === PLAYBACK_MODES.REPEAT_ONE ? (
+                    <span style={{ fontSize: '0.78rem', fontWeight: 800 }}>1🔂</span>
                   ) : (
-                    <i className="fa-solid fa-repeat"></i>
+                    <i className={`fa-solid ${playbackMeta.icon}`}></i>
                   )}
                 </button>
               </div>

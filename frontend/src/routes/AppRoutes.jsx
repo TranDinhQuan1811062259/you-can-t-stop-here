@@ -45,6 +45,7 @@ export const AppRoutes = () => {
           <Route index element={<HomePage />} />
           <Route path="wellness" element={<WellnessPage />} />
           <Route path="music" element={<MusicPage />} />
+          <Route path="music/autumn" element={<Navigate to="/music" replace />} />
           <Route path="music/:themeId" element={<MusicPage />} />
           <Route path="post/:slug" element={<PostDetailPage />} />
           <Route path="category/:categorySlug" element={<CategoryPage />} />

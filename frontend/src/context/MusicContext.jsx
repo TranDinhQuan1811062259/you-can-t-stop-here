@@ -1,5 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { getPlaylistBySlug, getAllPlaylists, getTrackAudioSrc, FAVORITES_THEME_BASE } from '../data/playlists';
+import {
+  getPlaylistBySlug,
+  getAllPlaylists,
+  getTrackAudioSrc,
+  FAVORITES_THEME_BASE,
+  DEFAULT_PLAYLIST_SLUG,
+  isValidMusicThemeSlug,
+} from '../data/playlists';
 import { usePersonalHub } from './PersonalHubContext';
 import {
   startWeatherAmbient,
@@ -15,6 +22,36 @@ import { hasUserInteracted, onFirstUserGesture } from '../utils/audio-gesture-gu
 import { audioCoordinator } from '../utils/audioCoordinator';
 
 const MusicContext = createContext(null);
+
+export const PLAYBACK_MODES = {
+  AUTO_NEXT: 'auto-next',
+  REPEAT_ONE: 'repeat-one',
+  PLAY_ONCE: 'play-once',
+};
+
+export const PLAYBACK_MODE_META = {
+  [PLAYBACK_MODES.AUTO_NEXT]: {
+    id: PLAYBACK_MODES.AUTO_NEXT,
+    label: 'Phát tiếp',
+    shortLabel: 'Phát tiếp',
+    icon: 'fa-forward',
+    description: 'Tự động phát tiếp sang bài kế tiếp trong danh sách',
+  },
+  [PLAYBACK_MODES.REPEAT_ONE]: {
+    id: PLAYBACK_MODES.REPEAT_ONE,
+    label: 'Lặp 1 bài',
+    shortLabel: 'Lặp 1 bài',
+    icon: 'fa-repeat',
+    description: 'Phát lặp lại liên tục bài hát hiện tại',
+  },
+  [PLAYBACK_MODES.PLAY_ONCE]: {
+    id: PLAYBACK_MODES.PLAY_ONCE,
+    label: 'Hết bài dừng',
+    shortLabel: 'Hết bài dừng',
+    icon: 'fa-circle-stop',
+    description: 'Phát hết bài hiện tại rồi dừng hẳn và đưa về 00:00',
+  },
+};
 
 /**
  * Tiện ích toàn cục phát lệnh tạm dừng nhạc nền hệ thống khi có nguồn phát nhạc cá nhân bên ngoài
@@ -84,7 +121,13 @@ export const MusicProvider = ({ children }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [audioError, setAudioError] = useState(null);
   const [isAutoplayBlocked, setIsAutoplayBlocked] = useState(false);
-  const [loopMode, setLoopMode] = useState('all'); // 'all' | 'one' | 'none'
+  const [playbackMode, setPlaybackModeState] = useState(PLAYBACK_MODES.AUTO_NEXT);
+  const loopMode =
+    playbackMode === PLAYBACK_MODES.AUTO_NEXT
+      ? 'all'
+      : playbackMode === PLAYBACK_MODES.REPEAT_ONE
+      ? 'one'
+      : 'none';
   const [isShuffle, setIsShuffle] = useState(false);
 
   // Dual-Source: Studio WAV Master (Lossless Hi-Fi) vs Fast Stream (4G)
@@ -265,6 +308,8 @@ export const MusicProvider = ({ children }) => {
   currentTrackIndexRef.current = currentTrackIndex;
   const currentTrackRef = useRef(currentTrack);
   currentTrackRef.current = currentTrack;
+  const playbackModeRef = useRef(playbackMode);
+  playbackModeRef.current = playbackMode;
   const loopModeRef = useRef(loopMode);
   loopModeRef.current = loopMode;
   const isShuffleRef = useRef(isShuffle);
@@ -406,17 +451,18 @@ export const MusicProvider = ({ children }) => {
   }, [tracks, currentTrackIndex, selectedTrackSeason, seasonalTracks, getTargetTrackSrc, syncActiveTrackFromAudio, triggerMusicToast]);
 
   // Chọn bài cụ thể trong playlist
-  const playTrack = useCallback((index) => {
+  const playTrack = useCallback((index, options = {}) => {
     if (!tracks || index < 0 || index >= tracks.length) return;
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (index === currentTrackIndex && isPlaying) {
+    const forceRestart = Boolean(options?.forceRestart);
+    if (!forceRestart && index === currentTrackIndex && isPlaying) {
       togglePlay();
       return;
     }
 
-    const nextTrack = tracks[index];
+    const nextTrackItem = tracks[index];
     setCurrentTrackIndex(index);
     setSelectedTrackSeason('winter');
     stopEventAmbient();
@@ -426,7 +472,7 @@ export const MusicProvider = ({ children }) => {
       sessionStorage.removeItem('freedom_user_explicit_paused');
     } catch (_) {}
 
-    const targetSrc = getTargetTrackSrc(nextTrack);
+    const targetSrc = getTargetTrackSrc(nextTrackItem);
     if (targetSrc) {
       setAudioError(null);
       setIsLoading(true);
@@ -436,6 +482,11 @@ export const MusicProvider = ({ children }) => {
         isSwitchingTrackRef.current = true;
         audio.src = targetSrc;
         audio.load();
+      } else if (forceRestart) {
+        try {
+          audio.currentTime = 0;
+        } catch (_) {}
+        setCurrentTime(0);
       }
 
       try {
@@ -478,16 +529,15 @@ export const MusicProvider = ({ children }) => {
     const curTracks = tracksRef.current;
     if (!curTracks || curTracks.length === 0) return;
     const curIdx = currentTrackIndexRef.current;
+    let nextIdx = (curIdx + 1) % curTracks.length;
     if (isShuffleRef.current && curTracks.length > 1) {
       let randomIndex = curIdx;
       while (randomIndex === curIdx) {
         randomIndex = Math.floor(Math.random() * curTracks.length);
       }
-      playTrack(randomIndex);
-    } else {
-      const nextIdx = (curIdx + 1) % curTracks.length;
-      playTrack(nextIdx);
+      nextIdx = randomIndex;
     }
+    playTrack(nextIdx, { forceRestart: true });
   }, [playTrack]);
   nextTrackRef.current = nextTrack;
 
@@ -613,10 +663,29 @@ export const MusicProvider = ({ children }) => {
     };
   }, [toggleMute, togglePlay]);
 
-  // Vòng lặp Loop
-  const cycleLoopMode = useCallback(() => {
-    setLoopMode((prev) => (prev === 'all' ? 'one' : prev === 'one' ? 'none' : 'all'));
+  // 3 chế độ phát đồng bộ: Phát tiếp (auto-next) -> Lặp 1 bài (repeat-one) -> Hết bài dừng (play-once)
+  const setPlaybackMode = useCallback((nextMode) => {
+    if (
+      nextMode === PLAYBACK_MODES.AUTO_NEXT ||
+      nextMode === PLAYBACK_MODES.REPEAT_ONE ||
+      nextMode === PLAYBACK_MODES.PLAY_ONCE
+    ) {
+      setPlaybackModeState(nextMode);
+    }
   }, []);
+
+  const cyclePlaybackMode = useCallback(() => {
+    setPlaybackModeState((prev) =>
+      prev === PLAYBACK_MODES.AUTO_NEXT
+        ? PLAYBACK_MODES.REPEAT_ONE
+        : prev === PLAYBACK_MODES.REPEAT_ONE
+        ? PLAYBACK_MODES.PLAY_ONCE
+        : PLAYBACK_MODES.AUTO_NEXT
+    );
+  }, []);
+
+  // Giữ alias cycleLoopMode để tương thích ngược
+  const cycleLoopMode = cyclePlaybackMode;
 
   // Bật / tắt Shuffle
   const toggleShuffle = useCallback(() => {
@@ -671,7 +740,13 @@ export const MusicProvider = ({ children }) => {
   // Đổi chủ đề Playlist (Góc Nhạc) & hỗ trợ chọn track index trực tiếp
   const switchTheme = useCallback((newSlug, targetTrackIndex = 0, forcePlay = false) => {
     if (!newSlug) return;
-    const isSameTheme = newSlug === themeSlug;
+    const cleanSlug = String(newSlug).toLowerCase().trim();
+    const normalizedSlug = !isValidMusicThemeSlug(cleanSlug)
+      ? DEFAULT_PLAYLIST_SLUG
+      : cleanSlug === 'liked'
+      ? 'favorites'
+      : cleanSlug;
+    const isSameTheme = normalizedSlug === themeSlug;
     if (isSameTheme) {
       if (typeof targetTrackIndex === 'number' && targetTrackIndex !== currentTrackIndex) {
         playTrack(targetTrackIndex);
@@ -683,16 +758,16 @@ export const MusicProvider = ({ children }) => {
       }
       return;
     }
-    setThemeSlug(newSlug);
-    const newTheme = newSlug === 'favorites' ? favoritesTheme : getPlaylistBySlug(newSlug);
+    setThemeSlug(normalizedSlug);
+    const newTheme = normalizedSlug === 'favorites' ? favoritesTheme : getPlaylistBySlug(normalizedSlug);
     if (newTheme?.tracks && newTheme.tracks.length > 0) {
       const safeIndex = Math.max(0, Math.min(targetTrackIndex || 0, newTheme.tracks.length - 1));
       setCurrentTrackIndex(safeIndex);
       setSelectedTrackSeason('winter');
       stopEventAmbient();
       setAudioError(null);
-      const nextTrack = newTheme.tracks[safeIndex];
-      const targetSrc = getTargetTrackSrc(nextTrack);
+      const nextTrackItem = newTheme.tracks[safeIndex];
+      const targetSrc = getTargetTrackSrc(nextTrackItem);
       const audio = audioRef.current;
       if (audio && targetSrc) {
         const currentSrc = audio.src || '';
@@ -730,6 +805,9 @@ export const MusicProvider = ({ children }) => {
     } else {
       // Chủ đề chưa có nhạc
       setCurrentTrackIndex(0);
+      setCurrentTime(0);
+      setDuration(0);
+      setAudioError(null);
       if (audioRef.current) {
         try {
           audioRef.current.pause();
@@ -738,7 +816,7 @@ export const MusicProvider = ({ children }) => {
       setIsPlaying(false);
       restoreAmbientFromMusic();
     }
-  }, [themeSlug, currentTrackIndex, playTrack, togglePlay, getTargetTrackSrc]);
+  }, [themeSlug, favoritesTheme, currentTrackIndex, playTrack, togglePlay, getTargetTrackSrc]);
 
   // Hành động kích hoạt phát nhanh một bài trong theme bất kỳ (Tự động chuyển theme và play)
   const playThemeTrack = useCallback((slug, trackIndex = 0) => {
@@ -988,15 +1066,39 @@ export const MusicProvider = ({ children }) => {
         clearTimeout(waitingTimeoutRef.current);
         waitingTimeoutRef.current = null;
       }
-      const mode = loopModeRef.current;
-      const curIdx = currentTrackIndexRef.current;
-      const curTracks = tracksRef.current;
-      if (mode === 'one') {
-        audio.currentTime = 0;
-        audio.play().catch(() => {});
+      const mode = playbackModeRef.current;
+      if (mode === PLAYBACK_MODES.REPEAT_ONE) {
+        try {
+          audio.currentTime = 0;
+        } catch (_) {}
+        setCurrentTime(0);
+        setIsPlaying(true);
+        try {
+          const playPromise = audio.play();
+          if (playPromise !== undefined) {
+            playPromise.catch((err) => {
+              if (err?.name === 'AbortError') return;
+              console.warn('[MusicContext] Repeat playback blocked:', err);
+              setIsPlaying(false);
+              if (err?.name === 'NotAllowedError') {
+                setIsAutoplayBlocked(true);
+              }
+              restoreAmbientFromMusic();
+            });
+          }
+        } catch (err) {
+          console.warn('[MusicContext] Repeat playback exception:', err);
+          setIsPlaying(false);
+          restoreAmbientFromMusic();
+        }
         return;
       }
-      if (mode === 'none' && curIdx + 1 >= (curTracks?.length || 0)) {
+      if (mode === PLAYBACK_MODES.PLAY_ONCE) {
+        try {
+          audio.pause();
+          audio.currentTime = 0;
+        } catch (_) {}
+        setCurrentTime(0);
         setIsPlaying(false);
         restoreAmbientFromMusic();
         return;
@@ -1267,6 +1369,7 @@ export const MusicProvider = ({ children }) => {
     duration,
     volume,
     isMuted,
+    playbackMode,
     loopMode,
     isShuffle,
     isWavMaster,
@@ -1282,6 +1385,8 @@ export const MusicProvider = ({ children }) => {
     seekTo,
     changeVolume,
     toggleMute,
+    setPlaybackMode,
+    cyclePlaybackMode,
     cycleLoopMode,
     toggleShuffle,
     toggleAudioQuality,

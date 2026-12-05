@@ -4,11 +4,10 @@ import { usePersonalHub } from '../../context/PersonalHubContext';
 import { useAuth } from '../../context/AuthContext';
 
 /**
- * Component hiển thị danh sách bài hát & bộ chọn chủ đề đa mùa
+ * Component hiển thị danh sách bài hát & trích dẫn cảm hứng cho chủ đề đang chọn
  */
 export const MusicTrackList = ({
   theme,
-  allThemes = [],
   currentTrackIndex = 0,
   isPlaying = false,
   onSelectTrack,
@@ -20,69 +19,6 @@ export const MusicTrackList = ({
 
   return (
     <div className="music-tracklist-container">
-      {/* Bộ chọn chủ đề (Multi-theme Pills Switcher) */}
-      <div className="music-theme-pills-bar">
-        <span className="theme-pills-label">
-          <i className="fa-solid fa-compass"></i> Chủ đề:
-        </span>
-        <div className="theme-pills-scroller">
-          {allThemes.map((item) => {
-            const isFavorites = item.slug === 'favorites';
-            const isSelected = item.slug === theme?.slug;
-            const hasTracks = item.tracks && item.tracks.length > 0;
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`theme-pill-btn ${isSelected ? 'active' : ''} ${isFavorites ? 'favorites-pill' : ''} ${!hasTracks && !isFavorites ? 'is-coming' : ''}`}
-                onClick={() => {
-                  playClickSound();
-                  onSelectTheme(item.slug);
-                }}
-                title={
-                  isFavorites
-                    ? `Nhạc Tôi Đã Thích (${item.tracks?.length || 0} bài)`
-                    : hasTracks
-                      ? `Chủ đề: ${item.name} (${item.tracks.length} bài hát)`
-                      : `Chủ đề: ${item.name} (Sắp ra mắt)`
-                }
-              >
-                <span className="pill-icon">{item.icon}</span>
-                <span className="pill-name">{isFavorites ? 'Nhạc Đã Thích' : item.name}</span>
-                {isFavorites ? (
-                  <span className="pill-track-count" style={{ background: 'rgba(244, 63, 94, 0.25)', color: '#fda4af' }}>
-                    {item.tracks?.length || 0}
-                  </span>
-                ) : !hasTracks ? (
-                  <span className="pill-badge-tiny">Sắp có</span>
-                ) : (
-                  <span className="pill-track-count">{item.tracks.length}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Header của danh sách bài hát */}
-      <div className="tracklist-header-card">
-        <div className="tracklist-header-left">
-          <h3 className="tracklist-theme-title">
-            <span className="theme-accent-icon">{theme?.icon}</span>
-            {theme?.title || 'Danh Sách Phát'}
-          </h3>
-          <p className="tracklist-theme-subtitle">
-            {theme?.subtitle || 'Giai điệu nhẹ nhàng vỗ về tâm trí'}
-          </p>
-        </div>
-        <div className="tracklist-header-right">
-          <span className="tracklist-count-badge">
-            <i className="fa-solid fa-music"></i> {tracks.length} bản nhạc
-          </span>
-        </div>
-      </div>
-
       {/* Danh sách các bài hát trong playlist */}
       <div className="tracklist-items-wrapper">
         {tracks.length === 0 ? (
@@ -114,7 +50,7 @@ export const MusicTrackList = ({
                 <div className="empty-icon">🤍</div>
                 <h4 className="empty-title">Bạn Chưa Thả Tim Bản Nhạc Nào</h4>
                 <p className="empty-desc">
-                  Hãy bấm vào biểu tượng <strong>❤️ Thả Tim</strong> trên các bản nhạc Mùa Đông hoặc Giving Some Efforts để gom chúng vào playlist này nhé!
+                  Hãy bấm vào biểu tượng <strong>❤️ Thả Tim</strong> trên các bản nhạc Mùa Đông, Truyền Động Lực hoặc Mưa Đêm để gom chúng vào playlist này nhé!
                 </p>
                 <button
                   type="button"
