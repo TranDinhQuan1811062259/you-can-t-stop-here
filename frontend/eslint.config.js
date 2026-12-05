@@ -4,6 +4,9 @@ export default [
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
+      globals: {
+        __APP_VERSION__: 'readonly',
+      },
       parserOptions: {
         ecmaFeatures: {
           jsx: true,

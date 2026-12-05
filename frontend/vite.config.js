@@ -13,10 +13,42 @@ if (fs.existsSync(projectRoot) && process.cwd() !== projectRoot) {
   } catch (_) {}
 }
 
+const APP_VERSION = Date.now().toString();
+
+// Inline plugin tự động xuất version.json vào đúng outDir khi chạy build
+function versionManifestPlugin(version) {
+  let commandMode = 'serve';
+  let resolvedOutDir = path.resolve(projectRoot, 'dist');
+
+  return {
+    name: 'freedom-version-manifest',
+    apply: 'build',
+    configResolved(resolvedConfig) {
+      commandMode = resolvedConfig.command;
+      resolvedOutDir = path.resolve(
+        resolvedConfig.root || projectRoot,
+        resolvedConfig.build?.outDir || 'dist'
+      );
+    },
+    closeBundle() {
+      if (commandMode !== 'build') return;
+      fs.mkdirSync(resolvedOutDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(resolvedOutDir, 'version.json'),
+        JSON.stringify({ version }),
+        'utf8'
+      );
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   root: projectRoot,
-  plugins: [react()],
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
+  plugins: [react(), versionManifestPlugin(APP_VERSION)],
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {

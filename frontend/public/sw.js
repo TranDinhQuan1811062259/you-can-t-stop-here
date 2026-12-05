@@ -86,6 +86,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // 0. Tuyệt đối Network-Only cho /version.json để không bị Stale-While-Revalidate hay làm phình CacheStorage
+  if (url.pathname === '/version.json') {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
+
   // 1. Đối với API: Phân tách rõ Network-Only cho dữ liệu cá nhân/bảo mật và Network-First cho dữ liệu chung
   if (url.pathname.startsWith('/api/')) {
     const isPrivateOrDynamic =

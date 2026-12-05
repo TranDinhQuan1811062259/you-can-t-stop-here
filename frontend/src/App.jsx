@@ -9,6 +9,7 @@ import { PersonalHubModal } from './components/hub/PersonalHubModal';
 import { FocusGoalReminderToast } from './components/common/FocusGoalReminderToast';
 import { BondLevelUpToast } from './components/common/BondLevelUpToast';
 import { OfflineSyncToast } from './components/common/OfflineSyncToast';
+import { UpdateToast } from './components/common/UpdateToast';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { AppRoutes } from './routes/AppRoutes';
 
@@ -40,6 +41,7 @@ function App() {
                   <FocusGoalReminderToast />
                   <BondLevelUpToast />
                   <OfflineSyncToast />
+                  <UpdateToast />
                 </MusicProvider>
               </ChatProvider>
             </PersonalHubProvider>
